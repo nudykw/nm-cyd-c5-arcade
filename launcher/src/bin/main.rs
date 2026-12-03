@@ -1268,17 +1268,39 @@ async fn apply_wifi_outcome(
         ui.set_saved(None);
     }
     if let Some(action) = o.update {
+        let what = match action {
+            UpdateAction::Check => "check",
+            UpdateAction::InstallGames => "install games",
+            UpdateAction::InstallLauncher => "install launcher",
+            UpdateAction::Probe => "probe",
+        };
         match net {
-            Some(stack) => match action {
-                UpdateAction::Check => update::check(board, &mut ui.update, stack).await,
-                UpdateAction::InstallGames => {
-                    update::install_games(board, &mut ui.update, stack).await
+            Some(stack) => {
+                println!("UPDATE: {what} start");
+                // Головний цикл не сміє зависнути через мережу: будь-яка дія має жорсткий ліміт.
+                let fut = async {
+                    match action {
+                        UpdateAction::Check => update::check(board, &mut ui.update, stack).await,
+                        UpdateAction::InstallGames => {
+                            update::install_games(board, &mut ui.update, stack).await
+                        }
+                        UpdateAction::InstallLauncher => {
+                            update::install_launcher(board, &mut ui.update, stack).await
+                        }
+                        UpdateAction::Probe => update::probe(board, &mut ui.update, stack).await,
+                    }
+                };
+                if embassy_time::with_timeout(Duration::from_secs(240), fut)
+                    .await
+                    .is_err()
+                {
+                    println!("UPDATE: {what} перервано за таймаутом");
+                    ui.update.phase = update::Phase::Failed;
+                    ui.update.err = "TIMEOUT (NETWORK)";
+                    ui.update.bump();
                 }
-                UpdateAction::InstallLauncher => {
-                    update::install_launcher(board, &mut ui.update, stack).await
-                }
-                UpdateAction::Probe => update::probe(board, &mut ui.update, stack).await,
-            },
+                println!("UPDATE: {what} done");
+            }
             None => {
                 ui.update.phase = update::Phase::Failed;
                 ui.update.err = "NET STACK NOT READY";

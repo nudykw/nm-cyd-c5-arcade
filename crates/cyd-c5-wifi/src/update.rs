@@ -358,6 +358,7 @@ pub async fn check(
     st.phase = Phase::Checking;
     st.err = "";
     st.bump();
+    esp_println::println!("UPDATE: GET {MANIFEST_NAME} from {}", st.repo());
 
     let url = url_for(st, MANIFEST_NAME);
     let mut body = String::with_capacity(MAX_MANIFEST);

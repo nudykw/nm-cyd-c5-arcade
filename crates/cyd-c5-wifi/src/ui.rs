@@ -423,12 +423,21 @@ impl WifiScreen {
             return Outcome::none();
         }
 
-        // Закрита мережа: пароль вводить користувач на екранній клавіатурі.
-        // Збережений у /WIFI.CFG пароль НЕ підставляється — підключення лише після OK.
+        // Закрита мережа: пароль вводить користувач на екранній клавіатурі
+        // (підключення — лише після OK). Для вже збереженої мережі поле
+        // попередньо заповнюється з /WIFI.CFG — можна одразу натиснути OK,
+        // а `CLR` стирає його, якщо треба ввести інший.
         self.view = View::Keyboard;
         self.layer = Layer::Lower;
-        self.input_len = 0;
         self.input = [0; PASS_MAX + 1];
+        self.input_len = 0;
+        if let Some(saved) = self.saved
+            && saved.ssid_bytes() == ap.ssid_bytes()
+        {
+            let n = saved.pass_bytes().len().min(PASS_MAX);
+            self.input[..n].copy_from_slice(&saved.pass_bytes()[..n]);
+            self.input_len = n;
+        }
         Outcome::redraw()
     }
 

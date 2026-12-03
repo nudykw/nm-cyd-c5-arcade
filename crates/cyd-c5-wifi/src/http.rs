@@ -234,10 +234,14 @@ where
 }
 
 async fn resolve(stack: Stack<'static>, host: &str) -> Result<IpAddress, HttpErr> {
-    let addrs = stack
-        .dns_query(host, DnsQueryType::A)
+    // DNS без таймауту може чекати вічно (мережа без DNS-сервера) — обмежуємо.
+    let addrs = match with_timeout(Duration::from_secs(10), stack.dns_query(host, DnsQueryType::A))
         .await
-        .map_err(|_| HttpErr::Dns)?;
+    {
+        Ok(Ok(a)) => a,
+        Ok(Err(_)) => return Err(HttpErr::Dns),
+        Err(_) => return Err(HttpErr::Timeout),
+    };
     addrs.first().copied().ok_or(HttpErr::Dns)
 }
 
@@ -260,12 +264,22 @@ where
     let mut sock = TcpSocket::new(stack, &mut tcp_rx, &mut tcp_tx);
     sock.set_timeout(Some(Duration::from_secs(15)));
     esp_println::println!("HTTP: tcp connect {ip:?}:{port}");
-    sock.connect(IpEndpoint::new(ip, port))
-        .await
-        .map_err(|e| {
+    match with_timeout(
+        Duration::from_secs(20),
+        sock.connect(IpEndpoint::new(ip, port)),
+    )
+    .await
+    {
+        Ok(Ok(())) => {}
+        Ok(Err(e)) => {
             esp_println::println!("HTTP: tcp failed: {e:?}");
-            HttpErr::Tcp
-        })?;
+            return Err(HttpErr::Tcp);
+        }
+        Err(_) => {
+            esp_println::println!("HTTP: tcp connect timeout");
+            return Err(HttpErr::Timeout);
+        }
+    }
 
     let mut rec_rx = vec![0u8; TLS_RECORD_RX];
     let mut rec_tx = vec![0u8; TLS_RECORD_TX];
@@ -277,10 +291,22 @@ where
         verifier: embedded_tls::pki::CertVerifier::new(Certificate::X509(root)),
     };
     esp_println::println!("HTTP: tls handshake {host}");
-    tls.open(TlsContext::new(&cfg, provider)).await.map_err(|e| {
-        esp_println::println!("HTTP: tls failed: {e:?}");
-        HttpErr::TlsHandshake
-    })?;
+    match with_timeout(
+        Duration::from_secs(25),
+        tls.open(TlsContext::new(&cfg, provider)),
+    )
+    .await
+    {
+        Ok(Ok(())) => {}
+        Ok(Err(e)) => {
+            esp_println::println!("HTTP: tls failed: {e:?}");
+            return Err(HttpErr::TlsHandshake);
+        }
+        Err(_) => {
+            esp_println::println!("HTTP: tls handshake timeout");
+            return Err(HttpErr::Timeout);
+        }
+    }
     esp_println::println!("HTTP: tls ok");
 
     let mut req = String::with_capacity(256 + path.len());
