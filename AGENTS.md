@@ -5,7 +5,7 @@
 
 | | |
 |---|---|
-| що це | Cargo-workspace: **GameLauncher** у `factory` (меню ігор + **Wi-Fi 2.4/5 ГГц**) + **13 ігор**, що вантажаться з `SD:/GAMES/*.BIN` в `ota_0` |
+| що це | Cargo-workspace: **GameLauncher** у `factory` (меню ігор + **Wi-Fi 2.4/5 ГГц**) + **14 ігор**, що вантажаться з `SD:/GAMES/*.BIN` в `ota_0` |
 | плата | **NM-CYD-C5** — ESP32-C5 (RV32IMAC, 240 MHz, **без FPU**), 16 MB флеш, 8 MB PSRAM, ST7789 320×240, XPT2046, microSD |
 | порт | `/dev/ttyUSB0` (CH340). `ttyACM0` (native USB) на цій платі **не працює** |
 | мова | документація й коментарі — **українська**; ідентифікатори коду — англійська. Інші мови не додавати |
@@ -128,7 +128,7 @@ printf '?' > /dev/ttyUSB0        # знімок екрана
    `tools/build-all.sh` компілює кожен рушій на хості (`rustc --test`) і ганяє юніт-тести. Додав
    `esp_hal::` у `game.rs` — зламав усі хост-тести.
 2. **Залізо й малювання — тільки в `src/bin/main.rs`.** Спільні примітиви — `cyd-c5-common::ui`.
-3. **Зміна API `cyd-c5-common` перезбирає лаунчер і всі 13 ігор** (спільний `target/`) — перевіряти
+3. **Зміна API `cyd-c5-common` перезбирає лаунчер і всі 14 ігор** (спільний `target/`) — перевіряти
    `cargo build --release --workspace`, а не один крейт.
 4. **`esp-println` — тільки `uart`** (`default-features = false, features = ["esp32c5","uart","critical-section"]`).
    З `auto` прошивка вішається на першому `println!` (на платі два USB-порти).
@@ -144,7 +144,7 @@ printf '?' > /dev/ttyUSB0        # знімок екрана
 11. **3D-ігри — без `f32` у гарячих циклах**: у RV32IMAC немає FPU, тому тільки Q16.16 і таблиці
     синусів (`cybermaze`, `sokoban3d`).
 12. **Wi-Fi живе лише в лаунчері** (`crates/cyd-c5-wifi`): `esp-radio` не можна додавати в
-    `cyd-c5-common` — інакше всі 13 ігор виростуть на ~500 KB і отримають 100 KB купи.
+    `cyd-c5-common` — інакше всі 14 ігор виростуть на ~500 KB і отримають 100 KB купи.
 13. **`esp_rtos::start()` — рівно один раз, у лаунчері, після `Board::init()` і до
     `WifiController::new()`.** Ігри планувальник не стартують. `WifiController` має єдиного
     власника — таск `worker`; UI звертається тільки через `net::request_scan/connect/disconnect`.
@@ -193,6 +193,8 @@ games/<name>/src/game.rs    правила гри — no_std, без залеж�
 games/<name>/src/bin/main.rs малювання/ввід на esp-hal, кнопки EXIT/DEMO, UART
 games/sokoban3d/src/game.rs 50 рівнів XSokoban у константі LEVELS (формат XSB)
 games/td/src/game.rs        tower defense: грядка 9×5, рослини/зомбі/хвилі, xorshift-RNG, автопілот
+games/bastion/src/game.rs   класичний tower defense: ізо-карта 9×9, звивистий шлях 37 клітинок,
+                            4 вежі × 3 рівні, 4 вороги, 15 хвиль, золото/життя, автопілот
 partitions.csv              16 MB, слоти по 2 MB: nvs 0x9000 · otadata 0xE000 ·
                             factory 0x10000 (лаунчер «золотий») · ota_0 0x210000 (гра) ·
                             ota_1 0x410000 / ota_2 0x610000 (A/B лаунчера) ·

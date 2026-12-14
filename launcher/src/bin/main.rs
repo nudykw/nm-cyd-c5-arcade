@@ -174,6 +174,15 @@ const KNOWN_GAMES: &[KnownGameMeta] = &[
         order: 12,
         icon_id: 13,
     },
+    KnownGameMeta {
+        bin_name: "BASTION.BIN",
+        save_name: "BASTION.SAV",
+        title: "BASTION",
+        genre: "3D PATH TD",
+        supports_demo: true,
+        order: 13,
+        icon_id: 14,
+    },
 ];
 
 fn lookup_meta(file_name: &str) -> Option<&'static KnownGameMeta> {
@@ -507,6 +516,33 @@ fn draw_game_icon(x: i32, y: i32, icon_id: u8) {
             fill(x + 17, y + 15, 4, 2, rgb(104, 128, 100));
             // смужка HP
             fill(x + 17, y + 6, 8, 2, rgb(232, 82, 82));
+        }
+        14 => {
+            // BASTION: ізометрична платформа, звивистий шлях, вежа й ворог
+            fill_rounded(x, y, 28, 28, 4, rgb(18, 24, 40));
+            stroke_rect(x, y, 28, 28, ACCENT_GOLD);
+            // ромб-платформа
+            for r in 0..7 {
+                let w = if r < 4 { 4 + r * 4 } else { 4 + (6 - r) * 4 };
+                fill(
+                    x + 14 - w / 2,
+                    y + 11 + r,
+                    w as u32,
+                    1,
+                    if r < 2 { rgb(52, 106, 92) } else { rgb(36, 76, 68) },
+                );
+            }
+            // звивистий шлях
+            fill(x + 6, y + 13, 10, 2, rgb(160, 134, 98));
+            fill(x + 14, y + 13, 2, 4, rgb(160, 134, 98));
+            fill(x + 10, y + 16, 10, 2, rgb(160, 134, 98));
+            // вежа
+            fill(x + 17, y + 7, 6, 7, rgb(146, 100, 56));
+            fill(x + 16, y + 5, 8, 3, rgb(190, 138, 84));
+            fill(x + 19, y + 1, 2, 5, rgb(180, 244, 170));
+            fill(x + 18, y + 12, 4, 3, rgb(92, 104, 124));
+            // ворог на шляху
+            fill(x + 5, y + 12, 3, 3, rgb(230, 92, 84));
         }
         _ => {
             // Картридж для будь-якого стороннього .BIN

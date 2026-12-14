@@ -1,7 +1,7 @@
-# NM-CYD-C5 Arcade — GameLauncher + 13 ігор на Rust (ESP32-C5)
+# NM-CYD-C5 Arcade — GameLauncher + 14 ігор на Rust (ESP32-C5)
 
 Аркадна консоль для плати **NM-CYD-C5** (`ESP32-C5`, RISC-V 240 MHz, 16 MB флеш, 8 MB PSRAM,
-2.8" TFT 320×240 ST7789, резистивний тач XPT2046, microSD): **GameLauncher** у `factory` + **13 ігор**,
+2.8" TFT 320×240 ST7789, резистивний тач XPT2046, microSD): **GameLauncher** у `factory` + **14 ігор**,
 які лежать на microSD і завантажуються в OTA-слот на вимогу.
 
 Усі ігри мають кнопку **`EXIT`** (повернення в лаунчер) і зберігають рекорди на microSD; більшість має
@@ -19,7 +19,7 @@
 ![Демо прошивки на платі](docs/demo.gif)
 
 Кадри зняті з живого екрана плати (`python3 tools/screenshot.py`):
-**GameLauncher** (список 13 ігор на microSD, картка TIC-TAC-TOE) → **CYBER MAZE**
+**GameLauncher** (список 14 ігор на microSD, картка TIC-TAC-TOE) → **CYBER MAZE**
 (3D-рейкаст: дрон у прицілі, далі вбитий дрон і `SCR 120`) →
 **Checkers** (ШІ проти ШІ) → **Chess** (автогра, `MV: f5c8`) → **Sudoku** (підказки `HINT`) →
 **3D Sokoban** (діорама з обертанням камери).
@@ -156,6 +156,7 @@ espflash write-bin --chip esp32c5 --port /dev/ttyUSB0 0x310000 dist/sdseed.bin
 | **3D Sokoban** | `SOKOBAN.BIN` | **3D-діорама**, 50 оригінальних рівнів XSokoban | свайп або D-pad, `ROTATE`, `UNDO`, `RESET` |
 | **Swarm** | `SWARM.BIN` | **RTS-lite** у стилі StarCraft: 2 фракції, робітники/ґранти/важкі, база + барак, ШІ | тап по юніту/землі, рамка, `BLD`, `STOP`, `WRK`/`GRT`/`HVY`, `DEMO` |
 | **Garden Def** | `GARDEN.BIN` | **tower defense** у стилі Plants vs Zombies: 5 рядів, сонце, 5 рослин, 4 види зомбі, 12 хвиль, косарки | тап по пакету насіння → тап по клітинці; тап по сонцю — зібрати; `DEMO` |
+| **Bastion** | `BASTION.BIN` | **класичний tower defense** у псевдо-3D: ізометрична карта 9×9, звивистий шлях на 37 клітинок, 4 вежі (стрільці, гармата, крижаний шпиль, тесла) з 3 рівнями, 4 види ворогів, 15 хвиль, достроковий виклик хвилі | тап по кнопці вежі → тап по клітинці; тап по вежі → `UP`/`SELL`; `DEMO` |
 
 Кнопки `DEMO` (лаунчер і кожна гра) вмикають автогру. `EXIT` зберігає рекорд у `/SAVES/<GAME>.SAV`
 і повертає в лаунчер.
@@ -272,7 +273,7 @@ python3 tools/screenshot.py /tmp/screen.png /dev/ttyUSB0
 | `Unable to acquire exclusive lock` від `espflash` | порт зайнятий (`tio`, монітор, інший `espflash`): `fuser -v /dev/ttyUSB0`, закрити |
 | `Permission denied` на `/dev/ttyUSB0` | користувач не в групі `uucp`: `sudo usermod -aG uucp $USER` + релогін |
 | Прошивка залилася, але в UART тиша, на `ttyACM0` — `alive N` | `esp-println` зібраний з `auto`: має бути `features = ["uart"]` (див. `docs/HARDWARE.md`) |
-| `LAUNCHER: SD недоступна: FsError` (картка є, але не монтується) | FAT пошкоджено (наприклад, живлення зникло посеред запису): у лаунчері — кнопка **`FORMAT SD`** (два тапи: перший «озброює», другий форматує), або UART-команда `FORMAT`. Після форматування лаунчер сам встановлює всі 13 ігор із розділу `sdseed` |
+| `LAUNCHER: SD недоступна: FsError` (картка є, але не монтується) | FAT пошкоджено (наприклад, живлення зникло посеред запису): у лаунчері — кнопка **`FORMAT SD`** (два тапи: перший «озброює», другий форматує), або UART-команда `FORMAT`. Після форматування лаунчер сам встановлює всі 14 ігор із розділу `sdseed` |
 | Дисплей білий / сміття, SD не монтується | не піднято один із CS до старту SPI2, або картка не FAT32/MBR |
 | `Tool doesn't match supported version…` при збірці C-проєктів | у шелі одночасно активні ESP-IDF і Rust-toolchain (не стосується цього репозиторію) |
 | `cargo build` не бачить `riscv32imac-unknown-none-elf` | `rustup target add riscv32imac-unknown-none-elf` |
@@ -297,7 +298,7 @@ python3 tools/screenshot.py /tmp/screen.png /dev/ttyUSB0
    `sdseed` (для скриптів — `--yes`), а найбезпечніше — **вийняти картку на час заливки**.
    Якщо картка все ж перестала монтуватися — `FORMAT SD` у лаунчері (два тапи) або UART-команда
    `FORMAT`: усе робиться на платі, кардрідер не потрібен. Перевірено 2026-11-13: форматування
-   29.8 GB картки — 61 с, після нього лаунчер сам записав усі 13 ігор із `sdseed` за 11 с.
+   29.8 GB картки — 61 с, після нього лаунчер сам записав усі 14 ігор із `sdseed` за 11 с.
 
 ## 11. Wi-Fi: мережа просто з лаунчера (2.4 + 5 ГГц)
 

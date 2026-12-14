@@ -17,6 +17,7 @@ members = [
     "games/sokoban3d",
     "games/swarm",
     "games/td",
+    "games/bastion",
 ]
 
 [workspace.package]

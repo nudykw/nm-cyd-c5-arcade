@@ -22,7 +22,8 @@ for pair in \
   "cybermaze:games/cybermaze/src/game.rs" \
   "sokoban3d:games/sokoban3d/src/game.rs" \
   "swarm:games/swarm/src/game.rs" \
-  "td:games/td/src/game.rs"
+  "td:games/td/src/game.rs" \
+  "bastion:games/bastion/src/game.rs"
 do
   name="${pair%%:*}"
   src="${pair#*:}"
