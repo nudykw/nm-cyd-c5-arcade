@@ -5,7 +5,7 @@
 
 | | |
 |---|---|
-| що це | Cargo-workspace: **GameLauncher** у `factory` (меню ігор + **Wi-Fi 2.4/5 ГГц**) + **15 ігор**, що вантажаться з `SD:/GAMES/*.BIN` в `ota_0` |
+| що це | Cargo-workspace: **GameLauncher** у `factory` (меню ігор + **Wi-Fi 2.4/5 ГГц**) + **16 ігор**, що вантажаться з `SD:/GAMES/*.BIN` в `ota_0` |
 | плата | **NM-CYD-C5** — ESP32-C5 (RV32IMAC, 240 MHz, **без FPU**), 16 MB флеш, 8 MB PSRAM, ST7789 320×240, XPT2046, microSD |
 | порт | `/dev/ttyUSB0` (CH340). `ttyACM0` (native USB) на цій платі **не працює** |
 | мова | документація й коментарі — **українська**; ідентифікатори коду — англійська. Інші мови не додавати |
@@ -64,8 +64,23 @@ bash tools/build-all.sh                # 1) хост-тести рушіїв →
                                        # 3) dist/sd/GAMES/*.BIN → 4) dist/sdseed.bin   (~1–3 хв)
 bash tools/flash-all.sh /dev/ttyUSB0            # build-all + лаунчер у factory + пакет ігор у sdseed
 bash tools/flash-all.sh /dev/ttyUSB0 --no-seed  # тільки лаунчер, /GAMES на картці не оновлюється
-cargo build --release -p cyd-game-chess    # один крейт
+cargo build --release -p cyd-game-chess    # одна гра (можна кілька ігор разом)
 ```
+
+**Правила збірки (перевірено на помилках — не порушувати):**
+
+- **лаунчер і гри — ЗАВЖДИ окремими cargo-інвокаціями.** `cargo build -p cyd-launcher -p cyd-game-heroes`
+  падає з `error: no global memory allocator found but one is required`: уніфікація фіч у межах
+  однієї інвокації тягне в гру фічі лаунчера (`psram-fb`, `esp-alloc`/Wi-Fi). Саме тому в
+  `tools/build-all.sh` спершу `cargo build --release -p cyd-launcher`, а потім
+  `cargo build --release --workspace --exclude cyd-launcher --exclude cyd-c5-wifi`;
+  `cyd-c5-wifi` теж окремо (він дає глобальний алокатор).
+- **кілька ігор разом збирати можна** (`-p cyd-game-a -p cyd-game-b`) — вони без фіч, що конфліктують;
+- одна гра для швидкої ітерації: `cargo build --release -p cyd-game-heroes` (~3 с після кешу);
+- після правок у `cyd-c5-common` перевіряти `--workspace --exclude cyd-launcher --exclude cyd-c5-wifi`
+  (інваріант 3), а не один крейт;
+- `espflash` потрібен лише для `save-image`/прошивки; компіляція й `bash tools/test-host.sh`
+  працюють без нього (`build-all.sh` на кроці 3 впаде, якщо `espflash` не встановлено).
 
 Що робить `flash-all.sh` (те саме руками, якщо скрипт недоступний):
 
@@ -128,7 +143,7 @@ printf '?' > /dev/ttyUSB0        # знімок екрана
    `tools/build-all.sh` компілює кожен рушій на хості (`rustc --test`) і ганяє юніт-тести. Додав
    `esp_hal::` у `game.rs` — зламав усі хост-тести.
 2. **Залізо й малювання — тільки в `src/bin/main.rs`.** Спільні примітиви — `cyd-c5-common::ui`.
-3. **Зміна API `cyd-c5-common` перезбирає лаунчер і всі 15 ігор** (спільний `target/`) — перевіряти
+3. **Зміна API `cyd-c5-common` перезбирає лаунчер і всі 16 ігор** (спільний `target/`) — перевіряти
    `cargo build --release --workspace`, а не один крейт.
 4. **`esp-println` — тільки `uart`** (`default-features = false, features = ["esp32c5","uart","critical-section"]`).
    З `auto` прошивка вішається на першому `println!` (на платі два USB-порти).
@@ -144,7 +159,7 @@ printf '?' > /dev/ttyUSB0        # знімок екрана
 11. **3D-ігри — без `f32` у гарячих циклах**: у RV32IMAC немає FPU, тому тільки Q16.16 і таблиці
     синусів (`cybermaze`, `sokoban3d`).
 12. **Wi-Fi живе лише в лаунчері** (`crates/cyd-c5-wifi`): `esp-radio` не можна додавати в
-    `cyd-c5-common` — інакше всі 15 ігор виростуть на ~500 KB і отримають 100 KB купи.
+    `cyd-c5-common` — інакше всі 16 ігор виростуть на ~500 KB і отримають 100 KB купи.
 13. **`esp_rtos::start()` — рівно один раз, у лаунчері, після `Board::init()` і до
     `WifiController::new()`.** Ігри планувальник не стартують. `WifiController` має єдиного
     власника — таск `worker`; UI звертається тільки через `net::request_scan/connect/disconnect`.
@@ -195,6 +210,11 @@ games/sokoban3d/src/game.rs 50 рівнів XSokoban у константі LEVEL
 games/td/src/game.rs        tower defense: грядка 9×5, рослини/зомбі/хвилі, xorshift-RNG, автопілот
 games/bastion/src/game.rs   класичний tower defense: ізо-карта 9×9, звивистий шлях 37 клітинок,
                             4 вежі × 3 рівні, 4 вороги, 15 хвиль, золото/життя, автопілот
+games/heroes/src/game.rs    покрокові мікробаталії (HoMM III): поле 16×11, черговість за швидкістю,
+                            рух→атака, відплата, стрільці/LOS, заклинання, 12 рівнів кампанії, ШІ 3 рівнів
+games/heroes/src/sprites.rs 4bpp аніме-спрайти (юніти 26×34, портрети 44×44, тайли 32×32) —
+                            ГЕНЕРУЮТЬСЯ `tools/gen_heroes_sprites.py`, руками не правити
+games/heroes/src/bin/main.rs поле з камерою, HUD-ініціатива, нижня панель, шухляда-меню (як billiard)
 partitions.csv              16 MB, слоти по 2 MB: nvs 0x9000 · otadata 0xE000 ·
                             factory 0x10000 (лаунчер «золотий») · ota_0 0x210000 (гра) ·
                             ota_1 0x410000 / ota_2 0x610000 (A/B лаунчера) ·
@@ -203,7 +223,9 @@ crates/cyd-c5-wifi/src/     net (esp-radio + esp-rtos + DHCP), ui (екрани)
                             update (маніфест/оновлення), ca (піновані корені TLS)
 dist/                       генерується build-all.sh (у .gitignore)
 tools/                      build-all.sh, flash-all.sh, test-host.sh, pack-sd.py,
-                            screenshot.py (знімок екрана), make-gif.py (GIF зі stdlib)
+                            screenshot.py (знімок екрана), make-gif.py (GIF зі stdlib),
+                            gen_heroes_sprites.py (генератор спрайтів HEROES → games/heroes/src/sprites.rs;
+                            `--preview out.png` малює прев'ю-лист)
 ```
 
 ---
@@ -219,7 +241,18 @@ tools/                      build-all.sh, flash-all.sh, test-host.sh, pack-sd.py
 4. Запис у `KNOWN_GAMES` лаунчера: `bin_name`, `save_name`, `title`, `genre`, `supports_demo`, `order`,
    `icon_id` + піксель-арт 28×28 у `draw_game_icon`.
 5. Рекорди: `board.save_best("<NAME>", …)` / `board.load_best("<NAME>")` → `SD:/SAVES/<NAME>.SAV`.
-6. `bash tools/build-all.sh` (мають пройти хост-тести) → `bash tools/flash-all.sh /dev/ttyUSB0` →
+   Якщо слово упаковане (прогрес + налаштування, як у `BILLIARD.SAV` / `HEROES.SAV`) — додати
+   розпакування в `display_best()` лаунчера (`launcher/src/bin/main.rs`), інакше в `BEST`
+   покажеться сире упаковане число.
+6. Документи: `docs/PLAN-<NAME>.md` (модель, баланс, тести, етапи, статус реалізації), рядок у
+   `README.md` §4, запис у `CHANGELOG.md`.
+7. Якщо графіка генерується скриптом (як `tools/gen_heroes_sprites.py` → `sprites.rs`) — скрипт
+   детермінований, `sprites.rs` у git, перегенерація: `python3 tools/gen_heroes_sprites.py`
+   (`--preview /tmp/x.png` — візуальна перевірка); руками згенерований файл не правити.
+8. Шухляда-меню — за патерном `billiard`/`heroes`: язичок 10×56 на правому краю, зона відкриття
+   `EDGE_ZONE = 24 px` від краю за **першою** точкою дотику (`ui.sx`), тап по язичку відкриває,
+   свайп вліво тягне 1:1, бій/симуляція під нею заморожені.
+9. `bash tools/build-all.sh` (мають пройти хост-тести) → `bash tools/flash-all.sh /dev/ttyUSB0` →
    `python3 tools/screenshot.py /tmp/s.png /dev/ttyUSB0`.
 
 ---
@@ -231,6 +264,10 @@ tools/                      build-all.sh, flash-all.sh, test-host.sh, pack-sd.py
 - не правити `dist/*.bin` руками — вони генеруються;
 - не міняти `partitions.csv` без синхронної правки `0x310000` у `tools/flash-all.sh` і констант у
   `boot.rs`;
+- не збирати лаунчер і гру однією cargo-інвокацією (уніфікація фіч → `no global memory
+  allocator found`); лаунчер — `-p cyd-launcher`, ігри — `--workspace --exclude cyd-launcher
+  --exclude cyd-c5-wifi`, див. §2;
+- не правити `games/heroes/src/sprites.rs` руками — він генерується `tools/gen_heroes_sprites.py`;
 - не додавати `std`/`alloc`/`Vec` у код, що йде у 1 MB слот;
 - не прошивати навмання: плата одна, на ній тримається робочий стенд (перед `flash-all.sh` —
   `fuser -v /dev/ttyUSB0`);
@@ -246,7 +283,7 @@ tools/                      build-all.sh, flash-all.sh, test-host.sh, pack-sd.py
 
 ## 8. Навігація по коду (економія токенів)
 
-~15 тисяч рядків Rust не читати цілком. Порядок:
+~22 тисячі рядків Rust не читати цілком. Порядок:
 
 1. `lsp_symbols <file>` — структура файлу;
 2. `lsp_definition` / `lsp_references` — де символ і хто його викликає;
