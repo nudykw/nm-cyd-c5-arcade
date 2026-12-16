@@ -83,7 +83,7 @@ sudo usermod -aG uucp "$USER"                       # доступ до /dev/tty
 ## 3. Швидкий старт
 
 ```bash
-git clone <URL> nm-cyd-c5-arcade && cd nm-cyd-c5-arcade
+git clone https://github.com/nudykw/nm-cyd-c5-arcade.git nm-cyd-c5-arcade && cd nm-cyd-c5-arcade
 cargo build --release --workspace       # перша збірка 2–4 хв
 ```
 
@@ -357,7 +357,8 @@ printf 'WSTATUS\n' > /dev/ttyUSB0                 # перевірити, що �
 
 Лаунчер сам перевіряє релізи й ставить оновлення: `WI-FI` → `UPDATE` (або UART `UPD`).
 
-1. **Перевірка** (`CHECK` / `UCHECK`): `GET https://github.com/<repo>/releases/latest/download/MANIFEST.TXT`
+1. **Перевірка** (`CHECK` / `UCHECK`): `GET https://github.com/nudykw/nm-cyd-c5-arcade/releases/latest/download/MANIFEST.TXT`
+   (адреса зашита в `crates/cyd-c5-wifi/src/update.rs` → `DEFAULT_REPO = "nudykw/nm-cyd-c5-arcade"`)
    — маленький текст із версією та CRC32 кожного файла:
    ```text
    version=0.5.0
@@ -395,7 +396,7 @@ printf 'WSTATUS\n' > /dev/ttyUSB0                 # перевірити, що �
 | `UCHECK` | перевірити релізи |
 | `UGAMES` / `ULAUNCHER` | оновити ігри / лаунчер |
 | `USTATUS` | стан + список файлів + вільна купа |
-| `UURL <owner/repo> <asset>` | діагностика: просто скачати ассет у `dl` (TLS/редірект/швидкість) |
+| `UURL <owner/repo> <asset>` | діагностика: просто скачати ассет у `dl` (TLS/редірект/швидкість); напр. `UURL nudykw/nm-cyd-c5-arcade MANIFEST.TXT` |
 
 **Безпека.** TLS 1.3 з **повною перевіркою ланцюжка** до пінованих коренів
 (`crates/cyd-c5-wifi/src/ca.rs`: USERTrust ECC для github.com, ISRG Root X1 для CDN релізів).

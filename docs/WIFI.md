@@ -139,7 +139,7 @@ WIFI: IP 192.168.1.57
 ## 8. Оновлення з GitHub Releases
 
 ```text
-CHECK:  GET https://github.com/<repo>/releases/latest/download/MANIFEST.TXT
+CHECK:  GET https://github.com/nudykw/nm-cyd-c5-arcade/releases/latest/download/MANIFEST.TXT
         (TLS 1.3 + перевірка ланцюжка; SNTP — якщо мережа не блокує UDP/123)
         → version=…, launcher/game <ім'я> <розмір> <crc32>
         → порівняння: ігри — CRC файла на SD, лаунчер — версія з Cargo.toml
@@ -157,7 +157,7 @@ LAUNCHER: GET …/download/cyd-launcher.bin → `dl` → перевірка → 
   перезаливши `factory` по USB). `EXIT` з гри веде в слот, записаний у штампі `ota_0`.
 - TLS: корені піновані (`src/ca.rs`). GitHub зараз віддає Sectigo (github.com/api) і
   Let's Encrypt (CDN). Якщо CA зміниться — `TLS FAILED (CERT?)`, треба оновити `ca.rs`.
-- `UURL <owner/repo> <asset>` качає довільний ассет у `dl` і друкує розмір/CRC32 — швидка
+- `UURL <owner/repo> <asset>` (напр. `UURL nudykw/nm-cyd-c5-arcade MANIFEST.TXT`) качає довільний ассет у `dl` і друкує розмір/CRC32 — швидка
   перевірка TLS/редіректів без релізу проєкту.
 
 Типові проблеми:
