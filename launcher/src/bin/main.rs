@@ -183,6 +183,15 @@ const KNOWN_GAMES: &[KnownGameMeta] = &[
         order: 13,
         icon_id: 14,
     },
+    KnownGameMeta {
+        bin_name: "BILLIARD.BIN",
+        save_name: "BILLIARD.SAV",
+        title: "BILLIARD",
+        genre: "3D POOL PHYSICS",
+        supports_demo: true,
+        order: 14,
+        icon_id: 15,
+    },
 ];
 
 fn lookup_meta(file_name: &str) -> Option<&'static KnownGameMeta> {
@@ -516,6 +525,34 @@ fn draw_game_icon(x: i32, y: i32, icon_id: u8) {
             fill(x + 17, y + 15, 4, 2, rgb(104, 128, 100));
             // смужка HP
             fill(x + 17, y + 6, 8, 2, rgb(232, 82, 82));
+        }
+        15 => {
+            // BILLIARD: сукно столу, біток і кольорова куля, кій
+            fill_rounded(x, y, 28, 28, 4, rgb(14, 78, 44));
+            stroke_rect(x, y, 28, 28, rgb(122, 80, 42));
+            fill(x + 1, y + 1, 26, 2, rgb(150, 104, 58));
+            fill(x + 1, y + 25, 26, 2, rgb(84, 52, 26));
+            // лузи
+            fill(x + 2, y + 2, 2, 2, rgb(8, 8, 10));
+            fill(x + 24, y + 2, 2, 2, rgb(8, 8, 10));
+            fill(x + 2, y + 24, 2, 2, rgb(8, 8, 10));
+            fill(x + 24, y + 24, 2, 2, rgb(8, 8, 10));
+            // біток і червона куля з тінню
+            draw_disc(x + 9, y + 15, 4, rgb(6, 44, 26));
+            draw_disc(x + 19, y + 18, 4, rgb(6, 44, 26));
+            draw_disc(x + 8, y + 14, 4, rgb(244, 238, 222));
+            draw_disc(x + 7, y + 13, 1, rgb(255, 255, 250));
+            draw_disc(x + 18, y + 17, 4, rgb(214, 44, 36));
+            draw_disc(x + 17, y + 16, 1, rgb(250, 150, 130));
+            // кій
+            for i in 0..11 {
+                let px = x + 28 - i;
+                let py = y + 24 - i;
+                put_px(px, py, if i < 1 { rgb(70, 146, 222) } else if i < 2 { rgb(238, 236, 228) } else { rgb(198, 142, 74) });
+                if i > 3 {
+                    put_px(px, py - 1, rgb(150, 104, 54));
+                }
+            }
         }
         14 => {
             // BASTION: ізометрична платформа, звивистий шлях, вежа й ворог

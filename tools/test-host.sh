@@ -23,7 +23,8 @@ for pair in \
   "sokoban3d:games/sokoban3d/src/game.rs" \
   "swarm:games/swarm/src/game.rs" \
   "td:games/td/src/game.rs" \
-  "bastion:games/bastion/src/game.rs"
+  "bastion:games/bastion/src/game.rs" \
+  "billiard:games/billiard/src/game.rs"
 do
   name="${pair%%:*}"
   src="${pair#*:}"
