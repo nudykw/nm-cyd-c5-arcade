@@ -192,6 +192,15 @@ const KNOWN_GAMES: &[KnownGameMeta] = &[
         order: 14,
         icon_id: 15,
     },
+    KnownGameMeta {
+        bin_name: "HEROES.BIN",
+        save_name: "HEROES.SAV",
+        title: "HEROES",
+        genre: "TACTICS BATTLE",
+        supports_demo: true,
+        order: 15,
+        icon_id: 16,
+    },
 ];
 
 fn lookup_meta(file_name: &str) -> Option<&'static KnownGameMeta> {
@@ -201,9 +210,13 @@ fn lookup_meta(file_name: &str) -> Option<&'static KnownGameMeta> {
 /// Людське значення рекорду для показу в лаунчері.
 /// У `BILLIARD.SAV` слово упаковане (див. PLAN-BILLIARD §8): біти 0..11 — серія,
 /// 12..23 — найменше ударів, 24..31 — налаштування, тому в BEST показуємо серію.
+/// У `HEROES.SAV` (див. PLAN-HEROES §9) біти 0..3 — скільки рівнів кампанії пройдено,
+/// решта — налаштування й контрольна сума, тому показуємо саме прогрес.
 fn display_best(save_name: &str, raw: u32) -> u32 {
     if save_name == "BILLIARD.SAV" {
         raw & 0xFFF
+    } else if save_name == "HEROES.SAV" {
+        raw & 0xF
     } else {
         raw
     }
@@ -536,6 +549,35 @@ fn draw_game_icon(x: i32, y: i32, icon_id: u8) {
             fill(x + 17, y + 15, 4, 2, rgb(104, 128, 100));
             // смужка HP
             fill(x + 17, y + 6, 8, 2, rgb(232, 82, 82));
+        }
+        16 => {
+            // HEROES: поле-сітка, шолом лицарки з бірюзовим плюмажем і меч
+            fill_rounded(x, y, 28, 28, 2, rgb(18, 24, 40));
+            for gy in 0..3 {
+                for gx in 0..3 {
+                    let c = if (gx + gy) % 2 == 0 {
+                        rgb(50, 92, 62)
+                    } else {
+                        rgb(40, 76, 52)
+                    };
+                    fill(x + 2 + gx * 8, y + 2 + gy * 8, 7, 7, c);
+                }
+            }
+            stroke_rect(x, y, 28, 28, rgb(214, 172, 92));
+            // плюмаж
+            fill(x + 13, y + 3, 3, 5, rgb(120, 238, 255));
+            draw_disc(x + 14, y + 7, 2, rgb(72, 212, 242));
+            // шолом
+            draw_disc(x + 14, y + 15, 7, rgb(150, 154, 166));
+            draw_disc(x + 12, y + 13, 3, rgb(196, 200, 212));
+            fill(x + 8, y + 13, 13, 2, rgb(246, 204, 90));
+            fill(x + 8, y + 16, 13, 4, rgb(62, 64, 76));
+            fill(x + 10, y + 17, 3, 2, rgb(246, 204, 90));
+            fill(x + 16, y + 17, 3, 2, rgb(246, 204, 90));
+            // меч
+            for i in 0..10 {
+                put_px(x + 22 - i, y + 24 - i, rgb(220, 226, 240));
+            }
         }
         15 => {
             // BILLIARD: сукно столу, біток і кольорова куля, кій

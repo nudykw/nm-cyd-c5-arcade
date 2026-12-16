@@ -24,7 +24,8 @@ for pair in \
   "swarm:games/swarm/src/game.rs" \
   "td:games/td/src/game.rs" \
   "bastion:games/bastion/src/game.rs" \
-  "billiard:games/billiard/src/game.rs"
+  "billiard:games/billiard/src/game.rs" \
+  "heroes:games/heroes/src/game.rs"
 do
   name="${pair%%:*}"
   src="${pair#*:}"

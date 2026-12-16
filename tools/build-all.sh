@@ -37,7 +37,8 @@ for map in \
   "cyd-game-swarm:SWARM.BIN" \
   "cyd-game-td:GARDEN.BIN" \
   "cyd-game-bastion:BASTION.BIN" \
-  "cyd-game-billiard:BILLIARD.BIN"
+  "cyd-game-billiard:BILLIARD.BIN" \
+  "cyd-game-heroes:HEROES.BIN"
 do
   bin="${map%%:*}"
   out="${map#*:}"

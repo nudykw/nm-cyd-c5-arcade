@@ -19,6 +19,7 @@ members = [
     "games/td",
     "games/bastion",
     "games/billiard",
+    "games/heroes",
 ]
 
 [workspace.package]
