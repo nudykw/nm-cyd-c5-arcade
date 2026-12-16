@@ -198,6 +198,17 @@ fn lookup_meta(file_name: &str) -> Option<&'static KnownGameMeta> {
     KNOWN_GAMES.iter().find(|m| m.bin_name == file_name)
 }
 
+/// Людське значення рекорду для показу в лаунчері.
+/// У `BILLIARD.SAV` слово упаковане (див. PLAN-BILLIARD §8): біти 0..11 — серія,
+/// 12..23 — найменше ударів, 24..31 — налаштування, тому в BEST показуємо серію.
+fn display_best(save_name: &str, raw: u32) -> u32 {
+    if save_name == "BILLIARD.SAV" {
+        raw & 0xFFF
+    } else {
+        raw
+    }
+}
+
 #[derive(Clone, Copy)]
 struct MenuEntry {
     sd_file: SdGameFile,
@@ -681,7 +692,10 @@ impl LauncherState {
                             let fname = item.file_name_str();
                             let (supports_demo, order, icon_id, best) =
                                 if let Some(m) = lookup_meta(fname) {
-                                    let b = board.sd.load_best(m.save_name).unwrap_or(0);
+                                    let b = display_best(
+                                        m.save_name,
+                                        board.sd.load_best(m.save_name).unwrap_or(0),
+                                    );
                                     (m.supports_demo, m.order, m.icon_id, b)
                                 } else {
                                     (false, 50, 0, 0)

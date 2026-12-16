@@ -70,11 +70,13 @@ const CLOTH_W_PX: i32 = CLOTH_W / MP; // 288
 const CLOTH_H_PX: i32 = CLOTH_H / MP; // 144
 const BALL_R_PX: i32 = BALL_R / MP; // 6
 
-const HANDLE_W: i32 = 6;
-const HANDLE_X: i32 = SCREEN_W - HANDLE_W; // 314
+const HANDLE_W: i32 = 10;
+const HANDLE_X: i32 = SCREEN_W - HANDLE_W; // 310
 const HANDLE_Y: i32 = (SCREEN_H - 56) / 2;
 const HANDLE_H: i32 = 56;
 const DRAWER_W: i32 = 240;
+/// Зона біля правого краю, з якої починається свайп/тап шухляди (мертва зона тача ~10–20 px).
+const EDGE_ZONE: i32 = 24;
 const DRAWER_X0: i32 = SCREEN_W - DRAWER_W; // 80
 
 const TRAY_RECT: Rect = Rect { x: 4, y: 200, w: 300, h: 22 };
@@ -1277,11 +1279,17 @@ fn smart_aim_dir(game: &Game, anchor_ball: u8, anchor_x: i32, anchor_y: i32, dir
 fn on_press(ui: &mut Ui, game: &mut Game, x: i32, y: i32) {
     ui.moved = false;
     ui.touched = true;
-    // шухляда (відкрита або відкривається)
-    if ui.drawer_x > 0 || x > SCREEN_W - 10 {
+    // шухляда (відкрита або відкривається з правого краю; орієнтуємось на перший дотик,
+    // бо палець за час антидригу вже встигає зсунутися вліво)
+    if ui.drawer_x > 0
+        || ui.sx >= SCREEN_W - EDGE_ZONE
+        || x >= SCREEN_W - EDGE_ZONE
+    {
         ui.drag = DRAG_DRAWER;
         ui.drawer_start = ui.drawer_x;
-        ui.drawer_x = ui.drawer_x.max((SCREEN_W - x).clamp(0, DRAWER_W)).min(DRAWER_W);
+        ui.drawer_x = ui.drawer_x
+            .max((SCREEN_W - ui.sx).clamp(0, DRAWER_W))
+            .min(DRAWER_W);
         ui.need_full = true;
         return;
     }
@@ -1424,6 +1432,10 @@ fn on_release(ui: &mut Ui, game: &mut Game, x: i32, y: i32) {
                         Act::None => {}
                     }
                     ui.want_save = true;
+                } else if ui.sx >= SCREEN_W - EDGE_ZONE {
+                    // тап по язичку/краю теж відкриває шухляду
+                    ui.drawer_x = DRAWER_W;
+                    ui.need_full = true;
                 } else {
                     ui.drawer_x = 0;
                     ui.need_full = true;
@@ -1631,8 +1643,7 @@ fn poll_touch(hw: &mut Board, ui: &mut Ui, game: &mut Game, now: u32) {
             ui.last_x = x;
             ui.last_y = y;
             if ui.stable == 2 {
-                ui.sx = x;
-                ui.sy = y;
+                // ui.sx/ui.sy — точка першого дотику, не перезаписуємо її тут
                 on_press(ui, game, x, y);
             }
         } else if x != ui.last_x || y != ui.last_y {
