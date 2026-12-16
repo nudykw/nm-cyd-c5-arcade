@@ -47,7 +47,7 @@ jobs:
       - name: Build launcher (з фічею psram-fb)
         run: cargo build --release -p cyd-launcher
 
-      - name: Build 13 games (без cyd-c5-wifi: інакше уніфікація фіч вимагає global allocator)
+      - name: "Build games (без cyd-c5-wifi: інакше уніфікація фіч вимагає global allocator)"
         run: cargo build --release --workspace --exclude cyd-launcher --exclude cyd-c5-wifi
 
       - name: Report firmware sizes
