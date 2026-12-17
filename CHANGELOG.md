@@ -3,7 +3,7 @@
 Усі помітні зміни цього проєкту. Формат — [Keep a Changelog](https://keepachangelog.com/uk/1.1.0/),
 версії — [Semantic Versioning](https://semver.org/lang/uk/).
 
-## [Unreleased] — 2026-12-16
+## [0.6.0] — 2026-12-17
 
 ### Додано
 - **`HEROES` (`HEROES.BIN`, крейт `cyd-game-heroes`) — покрокові мікробаталії в дусі HoMM III.**
