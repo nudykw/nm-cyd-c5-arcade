@@ -437,7 +437,7 @@ impl LineBufName {
     }
 }
 
-/// Збережені облікові дані Wi-Fi з `SD:/WIFI.CFG`.
+/// Облікові дані Wi-Fi (спільний тип для NVS-сховища/UI; legacy `SD:/WIFI.CFG` лише для міграції).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct WifiCfg {
     ssid: [u8; 32],
@@ -1101,32 +1101,6 @@ impl SdSlot {
             return None;
         }
         WifiCfg::new(ssid, pass)
-    }
-
-    /// Записує `SD:/WIFI.CFG` (перезаписує наявний). Пароль зберігається відкритим текстом.
-    pub fn save_wifi_cfg(&mut self, cfg: &WifiCfg) -> bool {
-        if self.ensure_mounted().is_err() {
-            return false;
-        }
-        let Ok(vol) = self.mgr.open_volume(VolumeIdx(0)) else {
-            return false;
-        };
-        let Ok(root) = vol.open_root_dir() else {
-            return false;
-        };
-        let Ok(file) = root.open_file_in_dir("WIFI.CFG", Mode::ReadWriteCreateOrTruncate) else {
-            return false;
-        };
-        if file.write(b"SSID=").is_err() || file.write(cfg.ssid_bytes()).is_err() {
-            return false;
-        }
-        if file.write(b"\nPASS=").is_err() || file.write(cfg.pass_bytes()).is_err() {
-            return false;
-        }
-        if file.write(b"\n").is_err() {
-            return false;
-        }
-        file.flush().is_ok()
     }
 
     /// Видаляє `SD:/WIFI.CFG` (забути мережу). `true`, якщо файлу більше немає.

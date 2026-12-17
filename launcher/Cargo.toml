@@ -28,5 +28,3 @@ embassy-net = { version = "0.9.0", default-features = false }
 
 [features]
 framedump = []
-# лише для розробки/тестів: підключатися до збереженої в /WIFI.CFG мережі на старті
-wifi-autoconnect = []

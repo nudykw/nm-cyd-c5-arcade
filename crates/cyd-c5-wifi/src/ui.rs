@@ -14,7 +14,9 @@ use cyd_c5_common::{
 use embedded_graphics::prelude::Point;
 
 use crate::net::{self, Ap, Band, MAX_APS, Phase, Status};
+use crate::store::SavedStore;
 use crate::update::{self, UpdateState};
+use embassy_time::{Duration, Instant};
 
 const CLR_OK: embedded_graphics::pixelcolor::Rgb565 = ACCENT_GREEN;
 
@@ -22,6 +24,7 @@ const CLR_OK: embedded_graphics::pixelcolor::Rgb565 = ACCENT_GREEN;
 const HDR_H: i32 = 26;
 const BTN_CLOSE: BtnRect = BtnRect::new(252, 3, 62, 20);
 const BTN_UPDATE: BtnRect = BtnRect::new(176, 3, 70, 20);
+const BTN_AUTO: BtnRect = BtnRect::new(110, 3, 62, 20);
 
 // екран оновлень
 const UPD_STATUS_Y: i32 = 28;
@@ -143,12 +146,20 @@ pub struct WifiScreen {
     input: [u8; PASS_MAX + 1],
     input_len: usize,
     target: Option<Ap>,
-    saved: Option<WifiCfg>,
-    /// Мережа, до якої підключаємось: пароль запишеться на SD лише після успіху.
+    /// Усі збережені мережі + перемикач автопідключення (у RAM; на флеш пише лаунчер).
+    store: SavedStore,
+    /// Є зміни, які треба записати в NVS.
+    store_dirty: bool,
+    /// HMAC/AES-шифрування сховища активне (для індикації в WSTATUS).
+    crypto_enabled: bool,
+    /// Мережа, до якої підключаємось: пароль запишеться в NVS лише після успіху.
     pending: Option<WifiCfg>,
-    /// Готовий до запису на SD конфіг (забирає лаунчер).
-    saved_update: Option<WifiCfg>,
     forget_armed: bool,
+    /// Автопідключення тимчасово вимкнене користувачем (DISC) до наступного ручного вибору/перемикання.
+    auto_paused: bool,
+    auto_started: bool,
+    auto_last_scan: Option<Instant>,
+    auto_try_scan: u32,
     status: Status,
     aps: [Ap; MAX_APS],
     ap_count: usize,
@@ -175,10 +186,15 @@ impl WifiScreen {
             input: [0; PASS_MAX + 1],
             input_len: 0,
             target: None,
-            saved: None,
+            store: SavedStore::new(),
+            store_dirty: false,
+            crypto_enabled: false,
             pending: None,
-            saved_update: None,
             forget_armed: false,
+            auto_paused: false,
+            auto_started: false,
+            auto_last_scan: None,
+            auto_try_scan: u32::MAX,
             status: net::status(),
             aps: [Ap::EMPTY; MAX_APS],
             ap_count: 0,
@@ -188,9 +204,33 @@ impl WifiScreen {
         }
     }
 
-    pub fn set_saved(&mut self, cfg: Option<WifiCfg>) {
-        self.saved = cfg;
+    pub fn set_store(&mut self, store: SavedStore) {
+        self.store = store;
         self.chip_key = 0xFF;
+        self.auto_started = false;
+        self.auto_last_scan = None;
+        self.auto_try_scan = u32::MAX;
+        self.auto_paused = false;
+    }
+
+    pub fn set_crypto_enabled(&mut self, on: bool) {
+        self.crypto_enabled = on;
+    }
+
+    pub fn store_dirty(&self) -> bool {
+        self.store_dirty
+    }
+
+    pub fn clear_store_dirty(&mut self) {
+        self.store_dirty = false;
+    }
+
+    pub fn store(&self) -> &SavedStore {
+        &self.store
+    }
+
+    pub fn store_mut(&mut self) -> &mut SavedStore {
+        &mut self.store
     }
 
     /// Відкрити екран і одразу запустити сканування.
@@ -226,10 +266,14 @@ impl WifiScreen {
             && st.has_ip
             && let Some(cfg) = self.pending.take()
         {
-            self.saved = Some(cfg);
-            self.saved_update = Some(cfg);
+            if self.store.upsert(cfg) {
+                self.store_dirty = true;
+            }
+            self.auto_paused = false;
             self.chip_key = 0xFF;
         }
+
+        self.auto_tick(&st);
 
         if !changed {
             return false;
@@ -244,9 +288,53 @@ impl WifiScreen {
         }
     }
 
-    /// Конфіг, який треба записати в `SD:/WIFI.CFG` (після успішного підключення).
-    pub fn take_saved_update(&mut self) -> Option<WifiCfg> {
-        self.saved_update.take()
+    fn best_saved_ap(&self) -> Option<(WifiCfg, u8)> {
+        let mut best: Option<(WifiCfg, u8, i8)> = None;
+        for ap in self.aps.iter().take(self.ap_count) {
+            if let Some(cfg) = self.store.find(ap.ssid_bytes())
+                && best.is_none_or(|(_, _, r)| ap.rssi > r)
+            {
+                best = Some((cfg, ap.channel, ap.rssi));
+            }
+        }
+        best.map(|(cfg, ch, _)| (cfg, ch))
+    }
+
+    /// Автопідключення до збережених мереж: скан → найсильніша відома → connect.
+    fn auto_tick(&mut self, st: &Status) {
+        if !self.store.auto_connect() || self.auto_paused || self.store.is_empty() {
+            return;
+        }
+        let now = Instant::now();
+        match st.phase {
+            Phase::Idle => {
+                let scan_due = self
+                    .auto_last_scan
+                    .is_none_or(|t| now.duration_since(t) >= Duration::from_secs(10));
+                if !self.auto_started || scan_due {
+                    self.auto_started = true;
+                    net::request_scan();
+                    self.auto_last_scan = Some(now);
+                }
+                if self.seen_scan != self.auto_try_scan
+                    && let Some((cfg, ch)) = self.best_saved_ap()
+                {
+                    self.auto_try_scan = self.seen_scan;
+                    esp_println::println!("WIFI: автопідключення до \"{}\" (ch {})", cfg.ssid(), ch);
+                    net::request_connect(cfg, Some(ch));
+                }
+            }
+            Phase::Failed => {
+                let retry = self
+                    .auto_last_scan
+                    .is_none_or(|t| now.duration_since(t) >= Duration::from_secs(5));
+                if retry {
+                    net::request_scan();
+                    self.auto_last_scan = Some(now);
+                }
+            }
+            _ => {}
+        }
     }
 
     pub fn status(&self) -> Status {
@@ -339,19 +427,38 @@ impl WifiScreen {
             net::request_scan();
             return Outcome::redraw();
         }
+        if BTN_AUTO.contains(p) {
+            let on = !self.store.auto_connect();
+            self.store.set_auto_connect(on);
+            self.store_dirty = true;
+            self.auto_paused = false;
+            self.auto_started = false;
+            self.auto_last_scan = None;
+            self.auto_try_scan = u32::MAX;
+            self.chip_key = 0xFF;
+            esp_println::println!("WIFI: авто-підключення {}", if on { "ON" } else { "OFF" });
+            return Outcome::redraw();
+        }
         if BTN_DISC.contains(p) {
+            self.auto_paused = true;
             net::request_disconnect();
             return Outcome::redraw();
         }
         if BTN_FORGET.contains(p) {
             if self.forget_armed {
                 self.forget_armed = false;
-                self.saved = None;
-                self.chip_key = 0xFF;
-                net::request_disconnect();
+                let removed = match self.selected() {
+                    Some(ap) => self.store.remove(ap.ssid_bytes()),
+                    None => false,
+                };
+                if removed {
+                    self.store_dirty = true;
+                    self.chip_key = 0xFF;
+                    net::request_disconnect();
+                }
                 return Outcome {
                     redraw: true,
-                    forget: true,
+                    forget: removed,
                     update: None,
                 };
             }
@@ -425,15 +532,13 @@ impl WifiScreen {
 
         // Закрита мережа: пароль вводить користувач на екранній клавіатурі
         // (підключення — лише після OK). Для вже збереженої мережі поле
-        // попередньо заповнюється з /WIFI.CFG — можна одразу натиснути OK,
+        // попередньо заповнюється з NVS — можна одразу натиснути OK,
         // а `CLR` стирає його, якщо треба ввести інший.
         self.view = View::Keyboard;
         self.layer = Layer::Lower;
         self.input = [0; PASS_MAX + 1];
         self.input_len = 0;
-        if let Some(saved) = self.saved
-            && saved.ssid_bytes() == ap.ssid_bytes()
-        {
+        if let Some(saved) = self.store.find(ap.ssid_bytes()) {
             let n = saved.pass_bytes().len().min(PASS_MAX);
             self.input[..n].copy_from_slice(&saved.pass_bytes()[..n]);
             self.input_len = n;
@@ -572,19 +677,61 @@ impl WifiScreen {
             return Some(Outcome::redraw());
         }
         if cmd.eq_ignore_ascii_case("WDISC") {
+            self.auto_paused = true;
             net::request_disconnect();
             return Some(Outcome::redraw());
         }
         if cmd.eq_ignore_ascii_case("WFORGET") {
-            self.saved = None;
-            self.pending = None;
-            self.chip_key = 0xFF;
-            net::request_disconnect();
+            let removed = if !rest.is_empty() {
+                self.store.remove(rest.as_bytes())
+            } else if let Some(ap) = self.selected() {
+                self.store.remove(ap.ssid_bytes())
+            } else {
+                false
+            };
+            if removed {
+                self.store_dirty = true;
+                self.pending = None;
+                self.chip_key = 0xFF;
+                net::request_disconnect();
+            }
+            esp_println::println!(
+                "WIFI: WFORGET {}",
+                if removed { "мережу видалено" } else { "мережу не знайдено" }
+            );
             return Some(Outcome {
                 redraw: true,
-                forget: true,
+                forget: removed,
                 update: None,
             });
+        }
+        if cmd.eq_ignore_ascii_case("WAUTO") {
+            let want = if rest.eq_ignore_ascii_case("ON") {
+                Some(true)
+            } else if rest.eq_ignore_ascii_case("OFF") {
+                Some(false)
+            } else if rest.is_empty() {
+                None
+            } else {
+                esp_println::println!("WIFI: usage WAUTO [ON|OFF]");
+                return Some(Outcome::none());
+            };
+            if let Some(on) = want
+                && self.store.auto_connect() != on
+            {
+                self.store.set_auto_connect(on);
+                self.store_dirty = true;
+                self.auto_paused = false;
+                self.auto_started = false;
+                self.auto_last_scan = None;
+                self.auto_try_scan = u32::MAX;
+                self.chip_key = 0xFF;
+            }
+            esp_println::println!(
+                "WIFI: авто-підключення {}",
+                if self.store.auto_connect() { "ON" } else { "OFF" }
+            );
+            return Some(Outcome::redraw());
         }
         if cmd.eq_ignore_ascii_case("WTAP") {
             // діагностика без тачу: WTAP <x> <y> — прогнати той самий обробник, що й палець
@@ -732,6 +879,22 @@ impl WifiScreen {
             esp_alloc::HEAP.used(),
             esp_alloc::HEAP.free()
         );
+        esp_println::println!(
+            "WIFI: saved={} auto={} crypto={}",
+            self.store.count(),
+            if self.store.auto_connect() { "ON" } else { "OFF" },
+            if self.crypto_enabled { "HMAC/AES" } else { "PLAINTEXT" }
+        );
+        for i in 0..self.store.count() {
+            if let Some(cfg) = self.store.net(i) {
+                esp_println::println!(
+                    "  saved [{}] \"{}\" (pass {} chars)",
+                    i,
+                    cfg.ssid(),
+                    cfg.pass_bytes().len()
+                );
+            }
+        }
         for i in 0..count {
             let ap = &self.aps[i];
             esp_println::println!(
@@ -762,7 +925,16 @@ impl WifiScreen {
 
         match self.view {
             View::List => {
-                text(8, 4, "WI-FI 2.4 + 5 GHz", FontKind::Bold, ACCENT_GOLD);
+                text(8, 4, "WI-FI 2.4/5", FontKind::Bold, ACCENT_GOLD);
+                let auto_on = self.store.auto_connect() && !self.auto_paused;
+                draw_btn(
+                    BTN_AUTO,
+                    if auto_on { "AUTO ON" } else { "AUTO OFF" },
+                    FontKind::Small,
+                    if auto_on { rgb(22, 68, 46) } else { BTN_STD_BG },
+                    if auto_on { ACCENT_GREEN } else { TEXT_MUTED },
+                    if auto_on { rgb(58, 160, 96) } else { BTN_STD_BORDER },
+                );
                 draw_btn(
                     BTN_UPDATE,
                     "UPDATE",
@@ -858,7 +1030,7 @@ impl WifiScreen {
                 if st.channel != 0 {
                     let _ = write!(l2, " {}", st.band().label());
                 }
-                if self.saved.is_some() {
+                if self.store.has(st.ssid_bytes()) {
                     let _ = write!(l2, " (saved)");
                 }
                 text(8, STATUS_Y + 17, l2.as_str(), FontKind::Small, TEXT_MUTED);
@@ -877,10 +1049,18 @@ impl WifiScreen {
                 );
             }
             _ => {
-                if let Some(saved) = self.saved {
-                    let mut l = LineBuf::<48>::new();
-                    let name = saved.ssid();
-                    let _ = write!(l, "SAVED: {} - TAP AND TYPE PASS", name.get(..20).unwrap_or(name));
+                if self.store.count() > 0 {
+                    let mut l = LineBuf::<56>::new();
+                    let _ = write!(
+                        l,
+                        "{} SAVED  AUTO {}  TAP NET TO JOIN",
+                        self.store.count(),
+                        if self.store.auto_connect() && !self.auto_paused {
+                            "ON"
+                        } else {
+                            "OFF"
+                        }
+                    );
                     text(8, STATUS_Y + 17, l.as_str(), FontKind::Small, TEXT_MUTED);
                 } else {
                     text(
@@ -959,9 +1139,7 @@ impl WifiScreen {
             text(bx + 8, ry + 8, ap.band().label(), FontKind::Small, bfg);
 
             // збережена мережа — зірочка
-            if let Some(saved) = self.saved
-                && saved.ssid_bytes() == ap.ssid_bytes()
-            {
+            if self.store.has(ap.ssid_bytes()) {
                 text(bx + 22, ry + 8, "*", FontKind::Small, ACCENT_GOLD);
             }
         }

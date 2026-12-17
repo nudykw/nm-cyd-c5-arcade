@@ -13,6 +13,7 @@ extern crate alloc;
 pub mod ca;
 pub mod http;
 pub mod net;
+pub mod store;
 pub mod update;
 pub mod ui;
 

@@ -63,6 +63,14 @@ pub struct RadioPeripherals {
     pub intr0: esp_hal::peripherals::FROM_CPU_INTR0<'static>,
 }
 
+/// Периферія AES/HMAC для шифрування облікових даних Wi-Fi (лаунчер забирає її один раз).
+pub struct CryptoPeripherals {
+    pub aes: esp_hal::peripherals::AES<'static>,
+    pub hmac: esp_hal::peripherals::HMAC<'static>,
+    pub pcr: esp_hal::peripherals::PCR<'static>,
+    pub keymng: esp_hal::peripherals::KEYMNG<'static>,
+}
+
 pub struct Board {
     pub bus: &'static SharedSpiBus,
     pub display: Display,
@@ -74,6 +82,7 @@ pub struct Board {
     uart: Uart<'static, Blocking>,
     _backlight: Output<'static>,
     radio: Option<RadioPeripherals>,
+    crypto: Option<CryptoPeripherals>,
 }
 
 impl Board {
@@ -174,6 +183,12 @@ impl Board {
                 timg0: p.TIMG0,
                 intr0: p.FROM_CPU_INTR0,
             }),
+            crypto: Some(CryptoPeripherals {
+                aes: p.AES,
+                hmac: p.HMAC,
+                pcr: p.PCR,
+                keymng: p.KEYMNG,
+            }),
         }
     }
 
@@ -182,6 +197,11 @@ impl Board {
     /// Повертає `None`, якщо її вже забрали: старт планувальника можливий лише один раз.
     pub fn take_radio(&mut self) -> Option<RadioPeripherals> {
         self.radio.take()
+    }
+
+    /// Забирає периферію AES/HMAC (лаунчер використовує її для шифрування Wi-Fi-сховища).
+    pub fn take_crypto(&mut self) -> Option<CryptoPeripherals> {
+        self.crypto.take()
     }
 
     /// Неблокуюче читання одного байта з консолі UART0 (`GPIO12`), якщо він надійшов.

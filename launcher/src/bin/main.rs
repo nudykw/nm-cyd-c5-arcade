@@ -18,7 +18,11 @@ use cyd_c5_common::{
         fill_rounded, in_box, rgb, stroke_rect, text, text_centered, u32_str,
     },
 };
-use cyd_c5_wifi::{Outcome, Phase, UpdateAction, WifiScreen, update};
+use cyd_c5_wifi::{
+    Outcome, Phase, UpdateAction, WifiScreen,
+    store::{self, StoreCrypto},
+    update,
+};
 use embedded_graphics::pixelcolor::Rgb565;
 use embassy_executor::Spawner;
 use embassy_time::{Duration, Timer};
@@ -1406,15 +1410,7 @@ fn do_launch(board: &mut Board, entry: &MenuEntry, start_demo: bool) {
     board.delay.delay_millis(1200);
 }
 
-#[cfg(feature = "wifi-autoconnect")]
-#[embassy_executor::task]
-async fn heartbeat() {
-    loop {
-        embassy_time::Timer::after(Duration::from_secs(5)).await;
-    }
-}
-
-/// Застосовує дію екрана Wi-Fi: `FORGET` (SD) і `UPDATE`-дії (мережа/флеш/SD, async).
+/// Застосовує дію екрана Wi-Fi: `FORGET` (прибрати legacy SD-файл) і `UPDATE`-дії (мережа/флеш/SD, async).
 /// Повертає `true`, якщо треба перемалювати екран.
 async fn apply_wifi_outcome(
     board: &mut Board,
@@ -1424,10 +1420,8 @@ async fn apply_wifi_outcome(
     o: Outcome,
 ) -> bool {
     if o.forget {
-        if board.sd.delete_wifi_cfg() {
-            println!("LAUNCHER: /WIFI.CFG видалено");
-        }
-        ui.set_saved(None);
+        let _ = board.sd.delete_wifi_cfg();
+        println!("LAUNCHER: Wi-Fi мережу забуто");
     }
     if let Some(action) = o.update {
         let what = match action {
@@ -1481,12 +1475,23 @@ async fn apply_wifi_outcome(
     o.redraw
 }
 
-/// Пароль записується в `SD:/WIFI.CFG` лише після успішного підключення (див. `WifiScreen::tick`).
-fn persist_wifi(board: &mut Board, ui: &mut WifiScreen) {
-    if let Some(cfg) = ui.take_saved_update()
-        && board.sd.save_wifi_cfg(&cfg)
-    {
-        println!("LAUNCHER: облікові дані Wi-Fi збережено в /WIFI.CFG");
+/// Зберігає облікові дані Wi-Fi у NVS лише після успішного підключення + DHCP
+/// (або після зміни списку/перемикача з екрана).
+fn persist_wifi(board: &mut Board, ui: &mut WifiScreen, crypto: &mut StoreCrypto<'static>) {
+    if !ui.store_dirty() {
+        return;
+    }
+    if store::save(&mut board.flash, crypto, ui.store_mut(), &mut board.rng) {
+        ui.clear_store_dirty();
+        let count = ui.store().count();
+        let auto = ui.store().auto_connect();
+        println!(
+            "LAUNCHER: Wi-Fi сховище збережено ({} мереж, AUTO {})",
+            count,
+            if auto { "ON" } else { "OFF" }
+        );
+    } else {
+        println!("LAUNCHER: помилка запису Wi-Fi сховища в NVS");
     }
 }
 
@@ -1502,25 +1507,43 @@ async fn main(spawner: Spawner) -> ! {
     let radio = board.take_radio().expect("radio peripherals already taken");
     let timg0 = esp_hal::timer::timg::TimerGroup::new(radio.timg0);
     esp_rtos::start(timg0.timer0, radio.intr0);
-    let saved_wifi = board.sd.load_wifi_cfg();
+
+    // Сховище облікових даних Wi-Fi: NVS + AES-CTR/HMAC (якщо в eFuse спалено ключ HMAC_UP).
+    let crypto_p = board.take_crypto().expect("crypto peripherals already taken");
+    let mut wifi_crypto = StoreCrypto::new(crypto_p);
+    let mut cred_store = store::load(&mut board.flash, &mut wifi_crypto);
+    let mut store_need_save = cred_store.needs_upgrade();
+    // Одноразова міграція старого відкритого SD:/WIFI.CFG → NVS.
+    if let Some(cfg) = board.sd.load_wifi_cfg() {
+        if cred_store.upsert(cfg) {
+            store_need_save = true;
+        }
+        let _ = board.sd.delete_wifi_cfg();
+        println!("LAUNCHER: /WIFI.CFG перенесено в NVS і видалено");
+    }
+    if store_need_save {
+        let _ = store::save(
+            &mut board.flash,
+            &mut wifi_crypto,
+            &mut cred_store,
+            &mut board.rng,
+        );
+    }
+    println!(
+        "LAUNCHER: Wi-Fi сховище: {} мереж, AUTO {}, шифрування {}",
+        cred_store.count(),
+        if cred_store.auto_connect() { "ON" } else { "OFF" },
+        if wifi_crypto.enabled() {
+            "HMAC/AES (eFuse)"
+        } else {
+            "немає (plaintext NVS)"
+        }
+    );
+
     let net = cyd_c5_wifi::start(spawner, radio.wifi);
     let mut wifi_ui = WifiScreen::new();
-    wifi_ui.set_saved(saved_wifi);
-
-    // Лише для тестових збірок (`--features wifi-autoconnect`): підключитися до збереженої мережі.
-    #[cfg(feature = "wifi-autoconnect")]
-    if let Some(cfg) = saved_wifi {
-        println!("LAUNCHER: [dev] автопідключення до збереженої мережі");
-        cyd_c5_wifi::net::request_connect(cfg, None);
-    }
-
-    // Діагностика (лише з фічею wifi-autoconnect): «живий» індикатор executor-а.
-    #[cfg(feature = "wifi-autoconnect")]
-    {
-        if let Ok(token) = heartbeat() {
-            spawner.spawn(token);
-        }
-    }
+    wifi_ui.set_store(cred_store);
+    wifi_ui.set_crypto_enabled(wifi_crypto.enabled());
 
     let mut st = LauncherState::new();
     if has_sdpack_auto_flag(&mut board.flash) {
@@ -1556,7 +1579,7 @@ async fn main(spawner: Spawner) -> ! {
             }
             board.present_all();
         }
-        persist_wifi(&mut board, &mut wifi_ui);
+        persist_wifi(&mut board, &mut wifi_ui, &mut wifi_crypto);
 
         // підтвердження форматування «живе» ~5 секунд
         if st.format_armed > 0 {

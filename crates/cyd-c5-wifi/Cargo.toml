@@ -7,6 +7,7 @@ description = "Wi-Fi (2.4 + 5 GHz) для GameLauncher на NM-CYD-C5: esp-radio
 
 [dependencies]
 esp-hal.workspace = true
+esp-storage.workspace = true
 esp-radio = { version = "1.0.0-beta.1", features = ["esp32c5", "wifi", "unstable"] }
 esp-rtos = { version = "0.4.0", features = ["esp32c5", "esp-radio", "esp-alloc", "embassy"] }
 esp-alloc = { version = "0.11.0", features = ["esp32c5"] }
