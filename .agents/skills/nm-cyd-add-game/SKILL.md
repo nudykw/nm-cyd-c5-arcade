@@ -21,7 +21,9 @@ description: Додає нову гру до nm-cyd-c5-arcade — крейт, wo
    - `tools/pack-sd.py`: ім'я файлу в списку `order`;
    - `tools/test-host.sh`: пара `"<name>:games/<name>/src/game.rs"` (CI ганяє саме його).
 4. **Лаунчер.** Запис у `KNOWN_GAMES` (`launcher/src/bin/main.rs`): `bin_name`, `save_name`,
-   `title`, `genre`, `supports_demo`, `order`, `icon_id` + піксель-арт 28×28 у `draw_game_icon`.
+   `title`, `genre`, `supports_demo`, `badge` (`GameBadge::New`/`Updated`/`None` — мітки
+   `NEW`/`UPD` у списку), `icon_id` + піксель-арт 28×28 у `draw_game_icon`. Список ігор
+   сортується за алфавітом (`entry_less`), окремого поля `order` немає.
 5. **Рекорди.** `board.save_best("<NAME>", …)` / `board.load_best("<NAME>")` →
    `SD:/SAVES/<NAME>.SAV`. Якщо слово упаковане (прогрес + налаштування, як `BILLIARD.SAV` /
    `HEROES.SAV`) — додати розпакування в `display_best()` лаунчера, інакше в `BEST` буде сире число.

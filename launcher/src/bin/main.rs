@@ -45,6 +45,14 @@ esp_bootloader_esp_idf::esp_app_desc!(
 const MAX_GAMES: usize = 24;
 const VISIBLE_ROWS: usize = 5;
 
+/// Мітка на картці гри в списку лаунчера (новина поточного релізу).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum GameBadge {
+    None,
+    New,
+    Updated,
+}
+
 #[derive(Clone, Copy)]
 struct KnownGameMeta {
     bin_name: &'static str,
@@ -52,7 +60,7 @@ struct KnownGameMeta {
     title: &'static str,
     genre: &'static str,
     supports_demo: bool,
-    order: u8,
+    badge: GameBadge,
     icon_id: u8,
 }
 
@@ -63,7 +71,7 @@ const KNOWN_GAMES: &[KnownGameMeta] = &[
         title: "TIC-TAC-TOE",
         genre: "3x3 MINIMAX",
         supports_demo: false,
-        order: 0,
+        badge: GameBadge::Updated,
         icon_id: 1,
     },
     KnownGameMeta {
@@ -72,7 +80,7 @@ const KNOWN_GAMES: &[KnownGameMeta] = &[
         title: "2048",
         genre: "TILE PUZZLE",
         supports_demo: true,
-        order: 1,
+        badge: GameBadge::None,
         icon_id: 2,
     },
     KnownGameMeta {
@@ -81,7 +89,7 @@ const KNOWN_GAMES: &[KnownGameMeta] = &[
         title: "JEWELS",
         genre: "MATCH-3 GEMS",
         supports_demo: true,
-        order: 2,
+        badge: GameBadge::None,
         icon_id: 3,
     },
     KnownGameMeta {
@@ -90,7 +98,7 @@ const KNOWN_GAMES: &[KnownGameMeta] = &[
         title: "ZUMA",
         genre: "TEMPLE MARBLE",
         supports_demo: true,
-        order: 3,
+        badge: GameBadge::None,
         icon_id: 4,
     },
     KnownGameMeta {
@@ -99,7 +107,7 @@ const KNOWN_GAMES: &[KnownGameMeta] = &[
         title: "ANGRY BIRDS",
         genre: "SLING PHYSICS",
         supports_demo: true,
-        order: 4,
+        badge: GameBadge::None,
         icon_id: 5,
     },
     KnownGameMeta {
@@ -108,7 +116,7 @@ const KNOWN_GAMES: &[KnownGameMeta] = &[
         title: "CHESS",
         genre: "CLASSIC 8x8",
         supports_demo: true,
-        order: 5,
+        badge: GameBadge::None,
         icon_id: 6,
     },
     KnownGameMeta {
@@ -117,7 +125,7 @@ const KNOWN_GAMES: &[KnownGameMeta] = &[
         title: "CHECKERS",
         genre: "DRAUGHTS 64",
         supports_demo: true,
-        order: 6,
+        badge: GameBadge::None,
         icon_id: 7,
     },
     KnownGameMeta {
@@ -126,7 +134,7 @@ const KNOWN_GAMES: &[KnownGameMeta] = &[
         title: "SUDOKU",
         genre: "9x9 LOGIC",
         supports_demo: true,
-        order: 7,
+        badge: GameBadge::None,
         icon_id: 8,
     },
     KnownGameMeta {
@@ -135,7 +143,7 @@ const KNOWN_GAMES: &[KnownGameMeta] = &[
         title: "GOMOKU",
         genre: "5 IN A ROW 10x10",
         supports_demo: true,
-        order: 8,
+        badge: GameBadge::None,
         icon_id: 9,
     },
     KnownGameMeta {
@@ -144,7 +152,7 @@ const KNOWN_GAMES: &[KnownGameMeta] = &[
         title: "CYBER MAZE",
         genre: "3D RAYCAST FPS",
         supports_demo: true,
-        order: 9,
+        badge: GameBadge::None,
         icon_id: 10,
     },
     KnownGameMeta {
@@ -153,7 +161,7 @@ const KNOWN_GAMES: &[KnownGameMeta] = &[
         title: "3D SOKOBAN",
         genre: "CUBE PUZZLE 3D",
         supports_demo: true,
-        order: 10,
+        badge: GameBadge::Updated,
         icon_id: 11,
     },
     KnownGameMeta {
@@ -162,7 +170,7 @@ const KNOWN_GAMES: &[KnownGameMeta] = &[
         title: "SWARM",
         genre: "RTS 2 FACTIONS",
         supports_demo: true,
-        order: 11,
+        badge: GameBadge::None,
         icon_id: 12,
     },
     KnownGameMeta {
@@ -171,7 +179,7 @@ const KNOWN_GAMES: &[KnownGameMeta] = &[
         title: "GARDEN DEF",
         genre: "VS ZOMBIES TD",
         supports_demo: true,
-        order: 12,
+        badge: GameBadge::None,
         icon_id: 13,
     },
     KnownGameMeta {
@@ -180,7 +188,7 @@ const KNOWN_GAMES: &[KnownGameMeta] = &[
         title: "BASTION",
         genre: "3D PATH TD",
         supports_demo: true,
-        order: 13,
+        badge: GameBadge::New,
         icon_id: 14,
     },
     KnownGameMeta {
@@ -189,7 +197,7 @@ const KNOWN_GAMES: &[KnownGameMeta] = &[
         title: "BILLIARD",
         genre: "3D POOL PHYSICS",
         supports_demo: true,
-        order: 14,
+        badge: GameBadge::New,
         icon_id: 15,
     },
     KnownGameMeta {
@@ -198,7 +206,7 @@ const KNOWN_GAMES: &[KnownGameMeta] = &[
         title: "HEROES",
         genre: "TACTICS BATTLE",
         supports_demo: true,
-        order: 15,
+        badge: GameBadge::New,
         icon_id: 16,
     },
 ];
@@ -227,8 +235,26 @@ struct MenuEntry {
     sd_file: SdGameFile,
     best: u32,
     supports_demo: bool,
-    order: u8,
+    badge: GameBadge,
     icon_id: u8,
+}
+
+/// Порівняння назв без урахування регістру ASCII (A..Z), потім за іменем файлу.
+fn entry_less(a: &MenuEntry, b: &MenuEntry) -> bool {
+    let ta = a.title().as_bytes();
+    let tb = b.title().as_bytes();
+    let n = ta.len().min(tb.len());
+    for k in 0..n {
+        let ca = ta[k].to_ascii_uppercase();
+        let cb = tb[k].to_ascii_uppercase();
+        if ca != cb {
+            return ca < cb;
+        }
+    }
+    if ta.len() != tb.len() {
+        return ta.len() < tb.len();
+    }
+    a.sd_file.file_name < b.sd_file.file_name
 }
 
 impl MenuEntry {
@@ -237,7 +263,7 @@ impl MenuEntry {
             sd_file: SdGameFile::empty(),
             best: 0,
             supports_demo: false,
-            order: 99,
+            badge: GameBadge::None,
             icon_id: 0,
         }
     }
@@ -732,37 +758,32 @@ impl LauncherState {
                     Ok(n) => {
                         for item in raw.iter().take(n) {
                             let fname = item.file_name_str();
-                            let (supports_demo, order, icon_id, best) =
+                            let (supports_demo, badge, icon_id, best) =
                                 if let Some(m) = lookup_meta(fname) {
                                     let b = display_best(
                                         m.save_name,
                                         board.sd.load_best(m.save_name).unwrap_or(0),
                                     );
-                                    (m.supports_demo, m.order, m.icon_id, b)
+                                    (m.supports_demo, m.badge, m.icon_id, b)
                                 } else {
-                                    (false, 50, 0, 0)
+                                    (false, GameBadge::None, 0, 0)
                                 };
                             self.entries[self.count] = MenuEntry {
                                 sd_file: *item,
                                 best,
                                 supports_demo,
-                                order,
+                                badge,
                                 icon_id,
                             };
                             self.count += 1;
                         }
-                        // Сортуємо канонічні ігри у зручному порядку, а сторонні — за іменем.
-                        for i in 0..self.count {
-                            for j in i + 1..self.count {
-                                let swap = if self.entries[j].order != self.entries[i].order {
-                                    self.entries[j].order < self.entries[i].order
-                                } else {
-                                    self.entries[j].sd_file.file_name
-                                        < self.entries[i].sd_file.file_name
-                                };
-                                if swap {
-                                    self.entries.swap(i, j);
-                                }
+                        // Ігри сортуються за алфавітом (назва без урахування регістру,
+                        // далі — ім'я файлу).
+                        for i in 1..self.count {
+                            let mut j = i;
+                            while j > 0 && entry_less(&self.entries[j], &self.entries[j - 1]) {
+                                self.entries.swap(j, j - 1);
+                                j -= 1;
                             }
                         }
                         if cached_len > 0
@@ -1047,6 +1068,18 @@ fn render_launcher(st: &LauncherState) {
                 let badge_x = LIST_X + (row_w as i32) - 34;
                 fill(badge_x, ry + 20, 30, 12, rgb(26, 78, 58));
                 text(badge_x + 3, ry + 21, "DEMO", FontKind::Small, ACCENT_GREEN);
+            }
+
+            // Мітка новизни гри (NEW / UPD) у верхньому правому куті картки.
+            if e.badge != GameBadge::None {
+                let (lbl, bg, fg) = match e.badge {
+                    GameBadge::New => ("NEW", rgb(88, 48, 18), ACCENT_GOLD),
+                    GameBadge::Updated => ("UPD", rgb(18, 58, 84), ACCENT_CYAN),
+                    GameBadge::None => ("", BG_DEEP, BG_DEEP),
+                };
+                let badge_x = LIST_X + (row_w as i32) - 32;
+                fill(badge_x, ry + 4, 28, 12, bg);
+                text(badge_x + 3, ry + 6, lbl, FontKind::Small, fg);
             }
         }
 

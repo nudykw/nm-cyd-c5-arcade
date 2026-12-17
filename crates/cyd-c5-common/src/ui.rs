@@ -202,6 +202,10 @@ pub const HANDLE_W: i32 = 10;
 pub const HANDLE_H: i32 = 56;
 pub const HANDLE_X: i32 = SCREEN_W - HANDLE_W; // 310
 pub const HANDLE_Y: i32 = (SCREEN_H - HANDLE_H) / 2; // 92
+/// Зона чутливості ширша за видимий язичок (палець неточний), але тільки
+/// навколо нього: `x 305..320`, `y 92..148`.
+pub const HANDLE_HIT_W: i32 = 15;
+pub const HANDLE_HIT_X: i32 = SCREEN_W - HANDLE_HIT_W; // 305
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Drawer {
@@ -237,7 +241,7 @@ impl Drawer {
 
     #[inline]
     pub fn handle_hit(&self, p: Point) -> bool {
-        in_box(p, HANDLE_X, HANDLE_Y, HANDLE_W, HANDLE_H)
+        in_box(p, HANDLE_HIT_X, HANDLE_Y, HANDLE_HIT_W, HANDLE_H)
     }
 
     /// Тап поза панеллю (ліворуч від неї) закриває відкриту шухляду.
