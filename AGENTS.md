@@ -15,6 +15,24 @@
 > кількість ігор, збереження чи публічні команди UART, **мусить у тому самому коміті** оновити
 > обидва файли (лічильники «N ігор», таблицю ігор у `README.md` §4, розкладку й чек-ліст тут).
 > Застаріле число або рядок у цих файлах — це баг, а не «потім допишемо».
+> Повний чек-ліст синхронізації — скіл `.agents/skills/nm-cyd-docs-sync/SKILL.md`.
+
+---
+
+## 0. Скіли проєкту (`.agents/skills/`)
+
+Покрокові процедури для типових задач винесені з цього файлу в проєктні скіли (вантажаться за
+потребою, тому не займають контекст постійно). Інваріанти нижче лишаються тут і діють завжди.
+
+| скіл | коли брати |
+|---|---|
+| `nm-cyd-add-game` | додати нову гру (крейт, `build-all`/`pack-sd`/`test-host`, `KNOWN_GAMES`, іконка, рекорди, документи) |
+| `nm-cyd-hardware-run` | зібрати, прошити, зняти екран, розібрати збій на `/dev/ttyUSB0` |
+| `nm-cyd-wifi-ota` | зміни в `cyd-c5-wifi`, Wi-Fi-екран, OTA з GitHub Releases, зависання мережі |
+| `nm-cyd-docs-sync` | оновити документацію перед комітом (лічильники, розкладка, CHANGELOG) |
+
+Довідники: `README.md` (людині), `docs/HARDWARE.md` (залізо), `docs/WIFI.md` (Wi-Fi/OTA),
+`docs/PLAN-<GAME>.md` (план конкретної гри).
 
 ---
 
@@ -94,7 +112,7 @@ cargo build --release -p cyd-game-chess    # одна гра (можна кіл�
 espflash flash --non-interactive --chip esp32c5 --port /dev/ttyUSB0 --flash-size 16mb \
   --partition-table partitions.csv --target-app-partition factory \
   --erase-parts otadata target/riscv32imac-unknown-none-elf/release/cyd-launcher
-espflash write-bin --chip esp32c5 --port /dev/ttyUSB0 0x310000 dist/sdseed.bin
+espflash write-bin --chip esp32c5 --port /dev/ttyUSB0 0x810000 dist/sdseed.bin
 ```
 
 - **Перед прошивкою** перевірити, що порт вільний: `fuser -v /dev/ttyUSB0` (інакше
@@ -117,7 +135,7 @@ UART 115200 на `/dev/ttyUSB0`. Знімок екрана без перезав
 python3 tools/screenshot.py /tmp/s.png /dev/ttyUSB0     # ~20–30 с: кадр друкується hex-дампом
 ```
 
-Команди (детальніше — README §6):
+Команди (детальніше — README §6 і скіл `nm-cyd-hardware-run`):
 
 ```bash
 # лаунчер
@@ -154,8 +172,8 @@ printf '?' > /dev/ttyUSB0        # знімок екрана
 4. **`esp-println` — тільки `uart`** (`default-features = false, features = ["esp32c5","uart","critical-section"]`).
    З `auto` прошивка вішається на першому `println!` (на платі два USB-порти).
 5. **Шрифти 1 bpp, `radius 0`** — 4 bpp + заокруглення дають AA-«пил» на панелі.
-6. **1 MB на app-слот** (`factory`, `ota_0`, `ota_1`): стежити за розміром `*.BIN` (`espflash save-image`
-   друкує його).
+6. **2 MB на app-слот** (`factory`, `ota_0`, `ota_1`, `ota_2`): стежити за розміром `*.BIN`
+   (`espflash save-image` друкує його).
 7. **`partitions.csv`: кастомний data-розділ — лише іменований subtype** (`spiffs`), не `0x99`:
    `espflash` панікує на числовому hex.
 8. **Калібрування тача прив'язане до `MADCTL 0xA0`**: змінив орієнтацію дисплея — калібруй тач заново.
@@ -186,8 +204,8 @@ printf '?' > /dev/ttyUSB0        # знімок екрана
     вільний `.stack` ~133 KB (фреймбуфер лаунчера — у PSRAM, див. 19).
 19. **Лаунчер збирається з фічею `psram-fb`** (`cyd-c5-common`): його фреймбуфер 150 KB живе в
     PSRAM, а внутрішня SRAM іде під купу/стек для TLS. Тому `tools/build-all.sh` збирає лаунчер
-    окремо, а ігри — `--workspace --exclude cyd-launcher` (інакше уніфікація фіч потягла б PSRAM
-    і в ігри). `Board::init()` сам вибирає режим за фічею.
+    окремо, а ігри — `--workspace --exclude cyd-launcher --exclude cyd-c5-wifi` (інакше уніфікація
+    фіч потягла б PSRAM і в ігри). `Board::init()` сам вибирає режим за фічею.
 20. **Оновлення по Wi-Fi** (`crates/cyd-c5-wifi/src/{http,update,ca}.rs`): маніфест
     `releases/latest/download/MANIFEST.TXT` (версія + CRC32 кожного файла), завантаження в
     staging-розділ `dl`, перевірка (CRC32 + ESP-заголовок + `project_name`), потім гра →
@@ -212,8 +230,6 @@ crates/cyd-c5-common/src/   board (Board::init), spi (SharedSpiBus/Device), fb (
                             sd (MBR/GPT/Superfloppy, /GAMES, /SAVES, format_fat32 для відновлення картки), boot (OTA, sdseed, exit)
 launcher/src/bin/main.rs    GameLauncher: меню, рекорди, PLAY/DEMO, прокрутка списку, INSTALL SD,
                             чип WI-FI у шапці, екран Wi-Fi і UART-команди WIFI/WSCAN/WJOIN/…
-crates/cyd-c5-wifi/src/     Wi-Fi-стек лаунчера: net (esp-radio + esp-rtos + embassy-net + DHCP,
-                            стан під critical_section) і ui (екран мереж + екранна клавіатура)
 games/<name>/src/game.rs    правила гри — no_std, без залежностей (+ #[test] усередині)
 games/<name>/src/bin/main.rs малювання/ввід на esp-hal, кнопки EXIT/DEMO, UART
 games/sokoban3d/src/game.rs 50 рівнів XSokoban у константі LEVELS (формат XSB)
@@ -229,42 +245,27 @@ partitions.csv              16 MB, слоти по 2 MB: nvs 0x9000 · otadata 0
                             factory 0x10000 (лаунчер «золотий») · ota_0 0x210000 (гра) ·
                             ota_1 0x410000 / ota_2 0x610000 (A/B лаунчера) ·
                             sdseed 0x810000 · dl 0xA10000 (staging завантажень)
-crates/cyd-c5-wifi/src/     net (esp-radio + esp-rtos + DHCP), ui (екрани), http (TLS 1.3 + HTTP),
-                            update (маніфест/оновлення), ca (піновані корені TLS)
+crates/cyd-c5-wifi/src/     Wi-Fi-стек лаунчера: net (esp-radio + esp-rtos + embassy-net + DHCP,
+                            стан під critical_section), ui (екран мереж + екранна клавіатура),
+                            http (TLS 1.3 + HTTP), update (маніфест/оновлення), ca (піновані корені TLS)
 dist/                       генерується build-all.sh (у .gitignore)
-tools/                      build-all.sh, flash-all.sh, test-host.sh, pack-sd.py,
+tools/                      build-all.sh, flash-all.sh, test-host.sh, pack-sd.py, make-manifest.py,
                             screenshot.py (знімок екрана), make-gif.py (GIF зі stdlib),
                             gen_heroes_sprites.py (генератор спрайтів HEROES → games/heroes/src/sprites.rs;
                             `--preview out.png` малює прев'ю-лист)
+.agents/skills/             проєктні скіли для агентів (див. §0)
+docs/                       HARDWARE.md, WIFI.md, PLAN-<GAME>.md, board.png, demo.gif
 ```
 
 ---
 
-## 6. Додати нову гру (чек-ліст)
+## 6. Додати нову гру
 
-1. `games/<name>/` за зразком сусідньої: `Cargo.toml` (`name`/`[[bin]]`), `build.rs` (`-Tlinkall.x`),
-   `src/lib.rs` (`#![no_std] pub mod game;`), `src/game.rs` (логіка + тести), `src/bin/main.rs`
-   (залізо, `EXIT`, `DEMO`, UART `X`/`Q`/`D`).
-2. Додати крейт у `[workspace] members` (кореневий `Cargo.toml`).
-3. Додати пару `"<name>:games/<name>/src/game.rs"` (тести) і `"cyd-game-<name>:<NAME>.BIN"` (експорт)
-   у `tools/build-all.sh`; ім'я файлу — у `tools/pack-sd.py` (порядок у `order`).
-4. Запис у `KNOWN_GAMES` лаунчера: `bin_name`, `save_name`, `title`, `genre`, `supports_demo`, `order`,
-   `icon_id` + піксель-арт 28×28 у `draw_game_icon`.
-5. Рекорди: `board.save_best("<NAME>", …)` / `board.load_best("<NAME>")` → `SD:/SAVES/<NAME>.SAV`.
-   Якщо слово упаковане (прогрес + налаштування, як у `BILLIARD.SAV` / `HEROES.SAV`) — додати
-   розпакування в `display_best()` лаунчера (`launcher/src/bin/main.rs`), інакше в `BEST`
-   покажеться сире упаковане число.
-6. **Документи (у тому ж коміті):** `docs/PLAN-<NAME>.md` (модель, баланс, тести, етапи, статус
-   реалізації), рядок у `README.md` §4 + лічильники «N ігор» у `README.md`/`AGENTS.md`,
-   `AGENTS.md` §5 (розкладка), запис у `CHANGELOG.md`.
-7. Якщо графіка генерується скриптом (як `tools/gen_heroes_sprites.py` → `sprites.rs`) — скрипт
-   детермінований, `sprites.rs` у git, перегенерація: `python3 tools/gen_heroes_sprites.py`
-   (`--preview /tmp/x.png` — візуальна перевірка); руками згенерований файл не правити.
-8. Шухляда-меню — за патерном `billiard`/`heroes`: язичок 10×56 на правому краю, зона відкриття
-   `EDGE_ZONE = 24 px` від краю за **першою** точкою дотику (`ui.sx`), тап по язичку відкриває,
-   свайп вліво тягне 1:1, бій/симуляція під нею заморожені.
-9. `bash tools/build-all.sh` (мають пройти хост-тести) → `bash tools/flash-all.sh /dev/ttyUSB0` →
-   `python3 tools/screenshot.py /tmp/s.png /dev/ttyUSB0`.
+Повний покроковий чек-ліст — скіл **`nm-cyd-add-game`** (`.agents/skills/nm-cyd-add-game/SKILL.md`).
+Коротко, що легко забути: `tools/test-host.sh` теж треба доповнити парою `"<name>:games/<name>/src/game.rs"`
+(поряд із `build-all.sh` і `pack-sd.py`), упаковані рекорди потребують розпакування в `display_best()`,
+а `README.md` §4, лічильники «N ігор», `AGENTS.md` §5, `docs/PLAN-<NAME>.md` і `CHANGELOG.md`
+оновлюються в тому самому коміті.
 
 ---
 
@@ -273,30 +274,29 @@ tools/                      build-all.sh, flash-all.sh, test-host.sh, pack-sd.py
 - не комітити `target/` і `dist/` (вони в `.gitignore`; після `build-all.sh` `git status --short`
   має лишатися порожнім);
 - не правити `dist/*.bin` руками — вони генеруються;
-- не міняти `partitions.csv` без синхронної правки `0x310000` у `tools/flash-all.sh` і констант у
-  `boot.rs`;
+- не міняти `partitions.csv` без синхронної правки констант у `crates/cyd-c5-common/src/boot.rs`
+  (`OTA0/OTA1/OTA2/SDSEED/DL`) і `tools/flash-all.sh` (`0x810000`), а також таблиці в
+  `docs/HARDWARE.md`;
 - не збирати лаунчер і гру однією cargo-інвокацією (уніфікація фіч → `no global memory
   allocator found`); лаунчер — `-p cyd-launcher`, ігри — `--workspace --exclude cyd-launcher
   --exclude cyd-c5-wifi`, див. §2;
 - не правити `games/heroes/src/sprites.rs` руками — він генерується `tools/gen_heroes_sprites.py`;
 - не лишати `AGENTS.md`/`README.md` застарілими: число ігор, таблиця ігор, розкладка, команди
   збірки й інваріанти оновлюються в тому ж коміті, що й зміна коду (інваріант 22);
-- не додавати `std`/`alloc`/`Vec` у код, що йде у 1 MB слот;
+- не додавати `std`/`alloc`/`Vec` у код, що йде у 2 MB слот;
 - не прошивати навмання: плата одна, на ній тримається робочий стенд (перед `flash-all.sh` —
   `fuser -v /dev/ttyUSB0`);
 - не змішувати мови в документації: тільки українська та англійська;
 - не додавати `esp-radio`/`embassy-net` у `cyd-c5-common` чи в ігри — тільки `cyd-c5-wifi`;
 - не викликати `esp_rtos::start()` в іграх і не «просувати» `WifiController` в UI-код
-  (лише `net::request_*`), див. інваріанти 12–21 і [`docs/WIFI.md`](docs/WIFI.md);
-- не міняти `partitions.csv` без синхронної правки констант у `crates/cyd-c5-common/src/boot.rs`
-  (`OTA0/OTA1/OTA2/SDSEED/DL`) і `tools/flash-all.sh` (0x810000);
+  (лише `net::request_*`), див. інваріанти 12–21, [`docs/WIFI.md`](docs/WIFI.md) і скіл `nm-cyd-wifi-ota`;
 - не перезаписувати `factory` по Wi-Fi — оновлення йдуть лише в `ota_1`/`ota_2`.
 
 ---
 
 ## 8. Навігація по коду (економія токенів)
 
-~22 тисячі рядків Rust не читати цілком. Порядок:
+~48 тисяч рядків Rust не читати цілком. Порядок:
 
 1. `lsp_symbols <file>` — структура файлу;
 2. `lsp_definition` / `lsp_references` — де символ і хто його викликає;

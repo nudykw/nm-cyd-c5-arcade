@@ -58,8 +58,8 @@ esp-println = { version = "0.18.0", default-features = false, features = ["esp32
   міняти не треба;
 - флеш **16 MB** (дефолтні 2/4 MB — замало): у командах завжди `--flash-size 16mb`;
 - `esptool` пише попередження `ESP32-C5 has no Chip ID. Reading MAC instead` — це норма;
-- OTA-слоти (`ota_0`, `ota_1`) активуються через `otadata`; `espflash` цього не вміє, тому лаунчер
-  робить це сам (`cyd_c5_common::boot`).
+- OTA-слоти (`ota_0`, `ota_1`, `ota_2`) активуються через `otadata`; `espflash` цього не вміє, тому
+  лаунчер робить це сам (`cyd_c5_common::boot`).
 
 ## Розмітка флеша (16 MB)
 
@@ -67,9 +67,11 @@ esp-println = { version = "0.18.0", default-features = false, features = ["esp32
 |---|---|---|---|
 | `0x009000` | 20 KB | `nvs` | калібрування тача, службові дані |
 | `0x00E000` | 8 KB | `otadata` | який app-розділ завантажувати |
-| `0x010000` | 1 MB | `factory` | **GameLauncher** |
-| `0x110000` | 1 MB | `ota_0` | активна гра (завантажується з SD) |
-| `0x210000` | 1 MB | `ota_1` | резервний слот |
-| `0x310000` | 2 MB | `sdseed` | пакет `SDPK` для автоінсталяції ігор на microSD |
+| `0x010000` | 2 MB | `factory` | **GameLauncher** (встановлений по USB, «золотий» резерв) |
+| `0x210000` | 2 MB | `ota_0` | активна гра (завантажується з SD) |
+| `0x410000` | 2 MB | `ota_1` | A/B-слот оновленого лаунчера |
+| `0x610000` | 2 MB | `ota_2` | A/B-слот оновленого лаунчера |
+| `0x810000` | 2 MB | `sdseed` | пакет `SDPK` для автоінсталяції ігор на microSD |
+| `0xA10000` | 2 MB | `dl` | staging завантажень по Wi-Fi |
 
-Джерело істини — [`../partitions.csv`](../partitions.csv).
+Слоти по 2 MB; джерело істини — [`../partitions.csv`](../partitions.csv).

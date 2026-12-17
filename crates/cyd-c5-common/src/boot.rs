@@ -595,15 +595,15 @@ pub fn has_sdpack_in_flash(flash: &mut FlashStorage<'_>) -> bool {
     flash.read_nor(SDSEED_PACK_OFFSET, b).is_ok() && hdr[0] == SDPACK_MAGIC
 }
 
-/// Чи стоїть прапорець одноразового автоінсталу `AUTO` у `0x310000` (після `flash-all.sh`).
+/// Чи стоїть прапорець одноразового автоінсталу `AUTO` у `sdseed` (`0x810000`, після `flash-all.sh`).
 pub fn has_sdpack_auto_flag(flash: &mut FlashStorage<'_>) -> bool {
     let mut w = [0u32; 1];
     let b = unsafe { core::slice::from_raw_parts_mut(w.as_mut_ptr() as *mut u8, 4) };
     flash.read_nor(SDSEED_OFFSET, b).is_ok() && w[0] == SDPACK_AUTO_MAGIC && has_sdpack_in_flash(flash)
 }
 
-/// Розпаковує всі ігри з розділу `sdseed` (`0x311000`) на SD-картку в `/GAMES/*.BIN`,
-/// перевіряє CRC32 кожного записаного файла і очищає прапорець `AUTO` у `0x310000`.
+/// Розпаковує всі ігри з розділу `sdseed` (`0x811000`) на SD-картку в `/GAMES/*.BIN`,
+/// перевіряє CRC32 кожного записаного файла і очищає прапорець `AUTO` у `0x810000`.
 pub fn install_sdpack_to_sd(
     flash: &mut FlashStorage<'_>,
     sd: &mut SdSlot,

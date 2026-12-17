@@ -15,7 +15,7 @@
 
 ## 1. Навіщо окремий крейт
 
-`crates/cyd-c5-common` — спільна бібліотека, яку тягнуть **усі 13 ігор**. Якби `esp-radio` лежав
+`crates/cyd-c5-common` — спільна бібліотека, яку тягнуть **усі 16 ігор**. Якби `esp-radio` лежав
 там, кожна гра виросла б на ~500 KB і отримала б 100 KB купи в RAM. Тому:
 
 - `cyd-c5-wifi` залежить від `cyd-c5-common`, але не навпаки;
@@ -99,10 +99,12 @@ PASS=secret123
 Наслідки:
 
 - нова залежність у лаунчері → перевірити `espflash save-image --chip esp32c5 --flash-size 16mb
-  --partition-table partitions.csv --target-app-partition factory …` (мусить бути < 1 MB);
-- якщо RAM стане тісно — зменшувати другий `heap_allocator!` (36 KB), а не перший
+  --partition-table partitions.csv --target-app-partition factory …` (мусить бути < 2 MB — розмір
+  app-слота);
+- якщо RAM стане тісно — зменшувати другий `heap_allocator!` (52 KB), а не перший
   (`reclaimed` живе поза `.stack`);
-- PSRAM (8 MB) не використовується: блобам Wi-Fi потрібна внутрішня DRAM.
+- PSRAM (8 MB) використовується лише під фреймбуфер лаунчера (`psram-fb`): блобам Wi-Fi потрібна
+  внутрішня DRAM.
 
 ## 7. Діагностика
 

@@ -110,6 +110,8 @@ bash tools/flash-all.sh /dev/ttyUSB0 --no-seed    # лише лаунчер, к�
 
 `--no-seed` не заливає пакет ігор, тому лаунчер **не** переписує `/GAMES/` на картці — це швидкий
 і безпечніший шлях, коли ігри вже встановлені (менше записів = менший ризик пошкодити FAT).
+Перед заливкою `sdseed` скрипт питає підтвердження (у скриптах — `--yes`), бо під час роботи
+ROM-bootloader картка не захищена — див. §10.
 
 Скрипт робить `build-all.sh`, потім:
 
@@ -119,8 +121,8 @@ espflash flash --chip esp32c5 --port /dev/ttyUSB0 --flash-size 16mb \
   --partition-table partitions.csv --target-app-partition factory \
   --erase-parts otadata target/riscv32imac-unknown-none-elf/release/cyd-launcher
 
-# пакет ігор у розділ sdseed (0x310000)
-espflash write-bin --chip esp32c5 --port /dev/ttyUSB0 0x310000 dist/sdseed.bin
+# пакет ігор у розділ sdseed (0x810000)
+espflash write-bin --chip esp32c5 --port /dev/ttyUSB0 0x810000 dist/sdseed.bin
 ```
 
 Після перезавантаження лаунчер побачить у `sdseed` свіжий пакет і **інкрементально** оновить `/GAMES/`
@@ -168,24 +170,26 @@ espflash write-bin --chip esp32c5 --port /dev/ttyUSB0 0x310000 dist/sdseed.bin
 1. скопіювати `games/ttt/` → `games/<name>/`, перейменувати крейт у `Cargo.toml`;
 2. логіку тримати в `src/game.rs` **без `std`/`alloc`/`esp-hal`** — тоді вона тестується на хості;
 3. додати крейт у `[workspace] members` (кореневий `Cargo.toml`);
-4. додати пару `"<name>:games/<name>/src/game.rs"` і `"cyd-game-<name>:<NAME>.BIN"` у `tools/build-all.sh`
-   та ім'я файлу в `tools/pack-sd.py`;
+4. додати пару `"<name>:games/<name>/src/game.rs"` у `tools/test-host.sh`, пару
+   `"cyd-game-<name>:<NAME>.BIN"` у `tools/build-all.sh` та ім'я файлу в `tools/pack-sd.py`;
 5. додати запис у `KNOWN_GAMES` лаунчера (`launcher/src/bin/main.rs`) — заголовок, жанр, порядок, іконка;
-6. `bash tools/build-all.sh && bash tools/flash-all.sh /dev/ttyUSB0`.
+6. оновити документацію (див. `AGENTS.md` §0 і скіл `.agents/skills/nm-cyd-add-game/SKILL.md`);
+7. `bash tools/build-all.sh && bash tools/flash-all.sh /dev/ttyUSB0`.
 
 ---
 
 ## 5. Архітектура: SD → OTA → EXIT
 
-1. **Розділи** (див. [`partitions.csv`](partitions.csv)): `factory` (лаунчер), `ota_0` / `ota_1` (гра),
-   `otadata`, `sdseed` (пакет ігор для автоінсталяції).
+1. **Розділи** (див. [`partitions.csv`](partitions.csv)): `factory` (лаунчер, «золотий»), `ota_0` (гра),
+   `ota_1`/`ota_2` (A/B-слоти оновленого лаунчера), `otadata`, `sdseed` (пакет ігор для
+   автоінсталяції), `dl` (staging завантажень по Wi-Fi). Усі слоти — по 2 MB.
 2. **Зберігання**: образи ігор — `SD:/GAMES/*.BIN`, рекорди — `SD:/SAVES/*.SAV` (текстом).
    Драйвер `cyd_c5_common::sd` підтримує картки з **MBR**, **GPT** і **Superfloppy** (FAT16/FAT32 без MBR).
 3. **Запуск**: лаунчер перевіряє штамп `LaunchStamp` в останньому секторі `ota_0`; якщо ця ж гра вже
    там (кеш за ім'ям + розміром + CRC) — перехід за ~0.65 с без стирання флеша. Інакше — потік
    `/GAMES/<NAME>.BIN` у `ota_0` по 4 KB із прогрес-баром, активація `ota_0` в `otadata`, soft-reset.
-4. **Вихід**: `EXIT` пише рекорд у `/SAVES/`, повертає `otadata` на `factory` і перезавантажує чип у
-   лаунчер (~130 мс).
+4. **Вихід**: `EXIT` пише рекорд у `/SAVES/`, повертає `otadata` на слот лаунчера, з якого гру
+   запускали (штамп у `ota_0`), і перезавантажує чип у лаунчер (~130 мс).
 
 Хочете оновити ігри без USB — вставте microSD у кардрідер і скопіюйте `dist/sd/GAMES/*.BIN` у `/GAMES/`
 (FAT32, імена у форматі 8.3). Порожня картка + кнопка **`INSTALL SD`** у лаунчері відновить усі ігри з
@@ -230,7 +234,7 @@ python3 tools/screenshot.py /tmp/screen.png /dev/ttyUSB0
 |---|---|
 | `board` | `Board::init()`: CPU 240 MHz, безпечні CS, ST7789 (`Deg270`), тач, SD, UART, RNG, флеш |
 | `spi` | `SharedSpiBus` + `SharedSpiDevice`: одна шина SPI2+DMA, такт перемикається 40 MHz / 2.5 MHz / 400 kHz→16 MHz |
-| `fb` | статичний фреймбуфер 320×240 RGB565 у SRAM + `DrawTarget`, `dump_frame_hex()` |
+| `fb` | статичний фреймбуфер 320×240 RGB565 у SRAM (у лаунчері — в PSRAM, фіча `psram-fb`) + `DrawTarget`, `dump_frame_hex()` |
 | `touch` | XPT2046: медіана з 3 вимірів, афінне калібрування під `MADCTL 0xA0` |
 | `ui` | палітра, шрифти 1 bpp, примітиви, кнопки `draw_btn` / `draw_demo_btn` / `draw_exit_btn`, числа без алокацій |
 | `sd` | монтування картки (MBR/GPT/Superfloppy), `/GAMES/*.BIN`, `/SAVES/*.SAV` |
@@ -244,7 +248,7 @@ python3 tools/screenshot.py /tmp/screen.png /dev/ttyUSB0
 .
 ├── Cargo.toml                 # workspace + спільні залежності (esp-hal 1.2, embedded-graphics …)
 ├── rust-toolchain.toml        # stable + rust-src + riscv32imac-unknown-none-elf
-├── partitions.csv             # 16 MB: factory / ota_0 / ota_1 / sdseed
+├── partitions.csv             # 16 MB, слоти по 2 MB: factory / ota_0 / ota_1 / ota_2 / sdseed / dl
 ├── crates/cyd-c5-common/      # спільна бібліотека плати
 ├── crates/cyd-c5-wifi/        # Wi-Fi-стек лаунчера: esp-radio + esp-rtos + embassy-net + екран
 ├── launcher/                  # GameLauncher (прошивається у factory, 0x10000)
@@ -253,15 +257,20 @@ python3 tools/screenshot.py /tmp/screen.png /dev/ttyUSB0
 │   ├── src/bin/main.rs        # залізо: тач, малювання, UART
 │   └── build.rs               # -Tlinkall.x
 ├── tools/
-│   ├── build-all.sh           # хост-тести → збірка → .BIN → sdseed.bin
+│   ├── build-all.sh           # хост-тести → збірка → .BIN → MANIFEST.TXT → sdseed.bin
 │   ├── flash-all.sh           # build-all + прошивка лаунчера й пакета ігор
 │   ├── pack-sd.py             # пакування dist/sd/GAMES/*.BIN у sdseed.bin (CRC32)
+│   ├── make-manifest.py       # MANIFEST.TXT (версія + розмір/CRC32) для оновлень по Wi-Fi
+│   ├── gen_heroes_sprites.py  # генератор спрайтів HEROES → games/heroes/src/sprites.rs
 │   ├── screenshot.py          # знімок екрана по UART → PNG
 │   ├── make-gif.py            # складання PNG-кадрів у анімований GIF (лише stdlib)
 │   └── test-host.sh           # хост-тести всіх рушіїв (викликає build-all.sh і CI)
 ├── docs/HARDWARE.md           # розпіновка, шина, розмітка флеша, пастки
+├── docs/WIFI.md               # Wi-Fi-стек і OTA-оновлення
+├── docs/PLAN-<NAME>.md        # дизайн-плани окремих ігор
 ├── docs/board.png             # фото плати (з картки товару продавця)
 ├── docs/demo.gif              # демо з живого екрана (див. розділ «Демо»)
+├── .agents/skills/            # проєктні скіли для агентів (add-game, hardware-run, wifi-ota, docs-sync)
 ├── dist/                      # генерується (у .gitignore)
 └── AGENTS.md                  # інструкції для агентів (середовище, збірка, прошивка, інваріанти)
 ```
@@ -288,7 +297,7 @@ python3 tools/screenshot.py /tmp/screen.png /dev/ttyUSB0
 Головна причина пошкодження FAT — **обірване живлення посеред запису**. Тому:
 
 1. не вимикати й не висмикувати USB, поки на екрані модал `INSTALLING TO SD` / `FORMAT SD` /
-   `запис /GAMES/… (n/11)` — дочекайтесь підсумку `на картці N ігор (записано …, пропущено …)`;
+   `запис /GAMES/… (n/N)` — дочекайтесь підсумку `на картці N ігор (записано …, пропущено …)`;
 2. стабільне живлення/кабель (просадка напруги псує FAT так само, як від'єднання), перезавантаження —
    через `espflash reset` або RST, а не смиканням кабелю;
 3. не виймати картку на ходу і не заливати `sdseed` без потреби — для оновлення лише лаунчера є
@@ -349,9 +358,10 @@ printf 'WJOIN MyNet|secret123\n' > /dev/ttyUSB0   # підключитись і 
 printf 'WSTATUS\n' > /dev/ttyUSB0                 # перевірити, що дало DHCP
 ```
 
-**Ресурси.** Стек додає ~610 KB коду: образ лаунчера — **765 KB із 1 MB** розділу `factory`, тому
-запас є, але невеликий (перевіряти `espflash save-image` після нових залежностей). Купа — 100 KB
-(64 KB reclaimed + 36 KB DRAM), після неї вільного `.stack` ~21 KB.
+**Ресурси.** Стек додає ~610 KB коду: образ лаунчера — **~1.1 MB із 2 MB** app-слота, тому запас
+є, але невеликий (перевіряти `espflash save-image` після нових залежностей). Купа — 116 KB
+(64 KB reclaimed + 52 KB DRAM), після неї вільного `.stack` ~133 KB; фреймбуфер лаунчера — у PSRAM
+(фіча `psram-fb`), ігри лишаються на внутрішній SRAM.
 
 ### Оновлення лаунчера та ігор із GitHub Releases
 
@@ -415,5 +425,5 @@ printf 'WSTATUS\n' > /dev/ttyUSB0                 # перевірити, що �
 Рівні гри «3D Sokoban» — класичний набір **XSokoban** (Thinking Rabbit, 1982), поширюється як дані
 рівнів у форматі XSB.
 
-CI (`.github/workflows/ci.yml`) на кожен push/PR проганяє хост-тести всіх 11 рушіїв і збирає прошивку
+CI (`.github/workflows/ci.yml`) на кожен push/PR проганяє хост-тести всіх 16 рушіїв і збирає прошивку
 під `riscv32imac-unknown-none-elf`.
