@@ -181,6 +181,95 @@ fn cell_center(cell: usize) -> (i32, i32) {
     (x * TILE_PX + TILE_PX / 2, y * TILE_PX + 22)
 }
 
+// ── Швидке малювання ефектів прямо у фреймбуфер ──────────────────────────────
+
+#[inline]
+fn put_px(x: i32, y: i32, color: Rgb565, clip: Rect) {
+    if x >= clip.x && y >= clip.y && x < clip.x + clip.w && y < clip.y + clip.h {
+        let fb = fb_mut();
+        fb[(y as usize) * (SCREEN_W as usize) + x as usize] = color;
+    }
+}
+
+#[inline]
+fn put_px_blend(x: i32, y: i32, color: Rgb565, alpha: u8, clip: Rect) {
+    if x >= clip.x && y >= clip.y && x < clip.x + clip.w && y < clip.y + clip.h {
+        let fb = fb_mut();
+        let i = (y as usize) * (SCREEN_W as usize) + x as usize;
+        fb[i] = blend_rgb565(fb[i], color, alpha);
+    }
+}
+
+fn draw_line(x0: i32, y0: i32, x1: i32, y1: i32, color: Rgb565, clip: Rect) {
+    let dx = (x1 - x0).abs();
+    let dy = (y1 - y0).abs();
+    let steps = dx.max(dy).max(1);
+    for i in 0..=steps {
+        let x = x0 + (x1 - x0) * i / steps;
+        let y = y0 + (y1 - y0) * i / steps;
+        put_px(x, y, color, clip);
+    }
+}
+
+fn draw_circle(cx: i32, cy: i32, r: i32, color: Rgb565, clip: Rect) {
+    if r <= 0 {
+        return;
+    }
+    let mut x = r;
+    let mut y = 0;
+    let mut err = 1 - x;
+    while x >= y {
+        put_px(cx + x, cy + y, color, clip);
+        put_px(cx + y, cy + x, color, clip);
+        put_px(cx - y, cy + x, color, clip);
+        put_px(cx - x, cy + y, color, clip);
+        put_px(cx - x, cy - y, color, clip);
+        put_px(cx - y, cy - x, color, clip);
+        put_px(cx + y, cy - x, color, clip);
+        put_px(cx + x, cy - y, color, clip);
+        y += 1;
+        if err < 0 {
+            err += 2 * y + 1;
+        } else {
+            x -= 1;
+            err += 2 * (y - x) + 1;
+        }
+    }
+}
+
+const SPARK_DIRS: [(i32, i32); 8] = [
+    (10, 0),
+    (-10, 0),
+    (0, 10),
+    (0, -10),
+    (7, 7),
+    (-7, 7),
+    (7, -7),
+    (-7, -7),
+];
+
+fn draw_sparks(cx: i32, cy: i32, r: i32, color: Rgb565, clip: Rect) {
+    if r <= 2 {
+        return;
+    }
+    for (k, (dx, dy)) in SPARK_DIRS.iter().enumerate() {
+        let rr = (r - (k as i32 & 1) * 2).max(2);
+        let x0 = cx + dx * rr / 20;
+        let y0 = cy + dy * rr / 20;
+        let x1 = cx + dx * rr / 10;
+        let y1 = cy + dy * rr / 10;
+        draw_line(x0, y0, x1, y1, color, clip);
+    }
+}
+
+fn draw_plus(x: i32, y: i32, color: Rgb565, clip: Rect) {
+    put_px(x, y, color, clip);
+    put_px(x - 1, y, color, clip);
+    put_px(x + 1, y, color, clip);
+    put_px(x, y - 1, color, clip);
+    put_px(x, y + 1, color, clip);
+}
+
 // ── Анімації (візуальний replay `last_act`) ──────────────────────────────────
 
 const AN_MOVE: u8 = 1;
@@ -222,6 +311,89 @@ impl AnimStep {
         t0: 0,
         dur: 0,
     };
+}
+
+/// Відсоток виконання кроку (0..100).
+fn anim_pct(s: &AnimStep, now: u32) -> i32 {
+    if s.dur == 0 {
+        return 100;
+    }
+    (now.wrapping_sub(s.t0).min(s.dur) * 100 / s.dur) as i32
+}
+
+const STRIKE_HIT_MELEE: i32 = 36;
+const STRIKE_HIT_RANGED: i32 = 55;
+const STRIKE_HIT_RETAL: i32 = 74;
+
+fn actor_shoots(game: &Game, s: &AnimStep) -> bool {
+    s.actor >= 0
+        && (s.actor as usize) < game.unit_count
+        && game.is_shooter(s.actor as usize)
+}
+
+fn strike_hit1(game: &Game, s: &AnimStep) -> i32 {
+    if actor_shoots(game, s) {
+        STRIKE_HIT_RANGED
+    } else {
+        STRIKE_HIT_MELEE
+    }
+}
+
+/// Візуальна поправка на анімацію: юніт, який у `game` вже мертвий (убитий цим
+/// ударом), ще показується живим до моменту влучення; плюс HP до удару.
+fn anim_vis(game: &Game, ui: &Ui, i: usize, now: u32) -> (bool, Option<i32>) {
+    let mut force_alive = false;
+    let mut hp_override: Option<i32> = None;
+    if ui.step_n == 0 {
+        return (false, None);
+    }
+    for k in 0..ui.step_n {
+        let s = &ui.steps[k];
+        if s.kind != AN_STRIKE {
+            continue;
+        }
+        let started = k == 0 && ui.step_run;
+        let pct = if started { anim_pct(s, now) } else { -1 };
+        let hit1 = strike_hit1(game, s);
+        let uh = &game.units[i];
+        // ціль удару: до влучення показуємо ЖИВОЮ і з HP до удару
+        // (навіть якщо `game` вже застосувала шкоду / смерть)
+        if s.target >= 0 && s.target as usize == i && (!started || pct < hit1) {
+            if s.killed {
+                force_alive = true;
+            }
+            let hp = if s.killed {
+                s.dmg.min(uh.max_hp).max(1)
+            } else {
+                (uh.hp + s.dmg).min(uh.max_hp).max(1)
+            };
+            hp_override = Some(hp);
+        }
+        // атакуючий, який загинув від відплати: показуємо його живим до її влучення
+        if s.actor >= 0 && s.actor as usize == i && s.retal > 0 && (!started || pct < STRIKE_HIT_RETAL) {
+            if !uh.alive {
+                force_alive = true;
+            }
+            let hp = if !uh.alive {
+                s.retal.min(uh.max_hp).max(1)
+            } else {
+                (uh.hp + s.retal).min(uh.max_hp).max(1)
+            };
+            hp_override = Some(hp);
+        }
+    }
+    (force_alive, hp_override)
+}
+
+/// Зсув у напрямку `(dx, dy)` на `px` пікселів (діагональ трохи коротша).
+fn lunge_offset(dx: i32, dy: i32, px: i32) -> (i32, i32) {
+    let sx = dx.signum();
+    let sy = dy.signum();
+    if sx != 0 && sy != 0 {
+        (sx * px * 7 / 10, sy * px * 7 / 10)
+    } else {
+        (sx * px, sy * px)
+    }
 }
 
 // ── Стан UI ──────────────────────────────────────────────────────────────────
@@ -454,7 +626,7 @@ fn push_act(ui: &mut Ui, game: &Game) {
                 dmg: a.dmg,
                 retal: a.retal,
                 killed: a.killed,
-                dur: 260,
+                dur: 440,
                 ..AnimStep::NONE
             });
         }
@@ -464,11 +636,15 @@ fn push_act(ui: &mut Ui, game: &Game) {
                 actor: a.actor,
                 target: a.target,
                 dmg: a.dmg,
-                dur: 320,
+                dur: 420,
                 ..AnimStep::NONE
             });
         }
         ACT_CAST => {
+            let dur = match a.spell {
+                SP_FIREBALL => 680,
+                _ => 520,
+            };
             ui.push_step(AnimStep {
                 kind: AN_CAST,
                 actor: a.actor,
@@ -476,7 +652,7 @@ fn push_act(ui: &mut Ui, game: &Game) {
                 cell: a.cell,
                 dmg: a.dmg,
                 spell: a.spell,
-                dur: 480,
+                dur,
                 ..AnimStep::NONE
             });
         }
@@ -489,21 +665,91 @@ fn push_act(ui: &mut Ui, game: &Game) {
 fn unit_world_pos(game: &Game, ui: &Ui, idx: usize, now: u32) -> (i32, i32) {
     if ui.step_n > 0 && ui.step_run {
         let s = &ui.steps[0];
+        let pct = anim_pct(s, now);
         if s.kind == AN_MOVE && s.actor as usize == idx {
-            return path_pos(s, now);
+            let (x, mut y) = path_pos(s, now);
+            // легке «підстрибування» під час кроку
+            if ((now / 70) & 1) == 0 {
+                y -= 1;
+            }
+            return (x, y);
         }
-        if s.kind == AN_STRIKE && s.actor as usize == idx {
+        if s.kind == AN_STRIKE {
             let (cx, cy) = cell_center(game.cell_of(idx));
-            let t = s.target as usize;
-            let (tx, ty) = cell_center(game.cell_of(t));
-            let e = now.wrapping_sub(s.t0).min(s.dur) as i32;
-            let rec = if e < 90 {
-                e * 100 / 90
-            } else {
-                (s.dur as i32 - e).max(0) * 100 / (s.dur as i32 - 90).max(1)
-            };
-            let lunge = rec * 5 / 100;
-            return (cx + (tx - cx).signum() * lunge, cy + (ty - cy).signum() * lunge);
+            if s.actor >= 0 && s.actor as usize == idx {
+                let (tx, ty) = if s.target >= 0 && (s.target as usize) < game.unit_count {
+                    cell_center(game.cell_of(s.target as usize))
+                } else {
+                    (cx, cy)
+                };
+                if actor_shoots(game, s) {
+                    // стрілець: коротка віддача назад
+                    let back = if pct < 15 {
+                        pct * 100 / 15
+                    } else if pct < 32 {
+                        (32 - pct) * 100 / 17
+                    } else {
+                        0
+                    };
+                    let (dx, dy) = lunge_offset(tx - cx, ty - cy, 3);
+                    return (cx - dx * back / 100, cy - dy * back / 100);
+                }
+                // меле: замах → випад наперед → повернення
+                let max_lunge = 16;
+                let l = if pct < STRIKE_HIT_MELEE {
+                    pct * max_lunge / STRIKE_HIT_MELEE
+                } else if pct < 55 {
+                    max_lunge
+                } else {
+                    (100 - pct).max(0) * max_lunge / 45
+                };
+                let (dx, dy) = lunge_offset(tx - cx, ty - cy, l);
+                return (cx + dx, cy + dy);
+            }
+            if s.target >= 0 && s.target as usize == idx {
+                let (ax, ay) = if s.actor >= 0 && (s.actor as usize) < game.unit_count {
+                    cell_center(game.cell_of(s.actor as usize))
+                } else {
+                    (cx, cy)
+                };
+                let (mut ox, mut oy) = (0, 0);
+                // відкидання цілі після влучення
+                let hit1 = strike_hit1(game, s);
+                let kb = if pct < hit1 {
+                    0
+                } else if pct < hit1 + 12 {
+                    (pct - hit1) * 5 / 12
+                } else if pct < hit1 + 26 {
+                    5
+                } else if pct < hit1 + 40 {
+                    5 * (hit1 + 40 - pct) / 14
+                } else {
+                    0
+                };
+                if kb > 0 {
+                    let (dx, dy) = lunge_offset(cx - ax, cy - ay, kb);
+                    ox += dx;
+                    oy += dy;
+                }
+                // відплата: ціль сама кидається у відповідь
+                if s.retal > 0 {
+                    let l = if pct < 55 {
+                        0
+                    } else if pct < STRIKE_HIT_RETAL {
+                        (pct - 55) * 12 / (STRIKE_HIT_RETAL - 55)
+                    } else if pct < 84 {
+                        12
+                    } else {
+                        (100 - pct).max(0) * 12 / 16
+                    };
+                    if l > 0 {
+                        let (dx, dy) = lunge_offset(ax - cx, ay - cy, l);
+                        ox += dx;
+                        oy += dy;
+                    }
+                }
+                return (cx + ox, cy + oy);
+            }
         }
     }
     cell_center(game.cell_of(idx))
@@ -624,10 +870,51 @@ fn draw_field(game: &Game, ui: &Ui, now: u32) {
         stroke_rect(ax + 1, ay + 1, TILE_PX as u32 - 2, TILE_PX as u32 - 2, col);
     }
 
-    // тіні + мертві
+    // підсвітка коректних цілей у режимі заклинання
+    if ui.spell_mode && game.phase == PH_PLAYER && game.active >= 0 && ui.spell < SP_COUNT as u8 {
+        let pulse = ((now / 180) & 1) as u8;
+        let alpha = if pulse == 0 { 175 } else { 115 };
+        let sp = ui.spell;
+        if sp == SP_FIREBALL {
+            for c in 0..CELLS {
+                if game.spell_target_valid(sp, c as i32) {
+                    let cx = (c as i32) % GRID_W;
+                    let cy = (c as i32) / GRID_W;
+                    let sx = cx * TILE_PX - cam_x;
+                    let sy = cy * TILE_PX - cam_y + FIELD_Y;
+                    if sx > -TILE_PX && sx < SCREEN_W && sy > FIELD_Y - TILE_PX && sy < FIELD_Y + FIELD_H {
+                        blit_tint(&OVL_SPRITES[1], sx, sy, clip, alpha);
+                        let bc = if pulse == 0 { ACCENT_GOLD } else { ACCENT_RED };
+                        stroke_rect(sx + 1, sy + 1, (TILE_PX - 2) as u32, (TILE_PX - 2) as u32, bc);
+                    }
+                }
+            }
+        } else {
+            let ovl = if sp == SP_BOLT {
+                &OVL_SPRITES[1]
+            } else if sp == SP_HASTE {
+                &OVL_SPRITES[3]
+            } else {
+                &OVL_SPRITES[0]
+            };
+            for t in 0..game.unit_count {
+                if game.spell_target_valid(sp, t as i32) {
+                    let tu = &game.units[t];
+                    let sx = tu.x * TILE_PX - cam_x;
+                    let sy = tu.y * TILE_PX - cam_y + FIELD_Y;
+                    blit_tint(ovl, sx, sy, clip, alpha);
+                    let bc = if pulse == 0 { ACCENT_GOLD } else { ACCENT_CYAN };
+                    stroke_rect(sx, sy, TILE_PX as u32, TILE_PX as u32, bc);
+                }
+            }
+        }
+    }
+
+    // тіні + мертві (з урахуванням анімації: ціль удару ще «жива» до влучення)
     for i in 0..game.unit_count {
         let u = &game.units[i];
-        if u.alive {
+        let vis_alive = if u.alive { true } else { anim_vis(game, ui, i, now).0 };
+        if vis_alive {
             let (wx, wy) = unit_world_pos(game, ui, i, now);
             let sx = wx - cam_x;
             let sy = wy - cam_y + FIELD_Y;
@@ -638,7 +925,7 @@ fn draw_field(game: &Game, ui: &Ui, now: u32) {
     }
     for i in 0..game.unit_count {
         let u = &game.units[i];
-        if !u.alive {
+        if !u.alive && !anim_vis(game, ui, i, now).0 {
             let (wx, wy) = cell_center(cell_of_xy(u.x, u.y));
             let sx = wx - cam_x;
             let sy = wy - cam_y + FIELD_Y;
@@ -650,7 +937,7 @@ fn draw_field(game: &Game, ui: &Ui, now: u32) {
     let mut order = [0usize; MAX_UNITS];
     let mut n = 0usize;
     for i in 0..game.unit_count {
-        if game.units[i].alive {
+        if game.units[i].alive || anim_vis(game, ui, i, now).0 {
             order[n] = i;
             n += 1;
         }
@@ -665,38 +952,70 @@ fn draw_field(game: &Game, ui: &Ui, now: u32) {
         }
         order[j] = cur;
     }
-    let strike_actor = if ui.step_n > 0 && ui.step_run && ui.steps[0].kind == AN_STRIKE {
-        ui.steps[0].actor
+    let act_step = if ui.step_n > 0 && ui.step_run {
+        Some(&ui.steps[0])
     } else {
-        -1
+        None
     };
-    let strike_target = if ui.step_n > 0 && ui.step_run && ui.steps[0].kind == AN_STRIKE {
-        ui.steps[0].target
-    } else {
-        -1
-    };
-    let hit_phase = ui.step_n > 0
-        && ui.step_run
-        && ui.steps[0].kind == AN_STRIKE
-        && now.wrapping_sub(ui.steps[0].t0) > ui.steps[0].dur / 3;
     for k in 0..n {
         let i = order[k];
         let u = &game.units[i];
+        let (_, hp_over) = anim_vis(game, ui, i, now);
         let (wx, wy) = unit_world_pos(game, ui, i, now);
         let sx = wx - cam_x;
         let sy = wy - cam_y + FIELD_Y;
-        let spr_idx = if strike_actor == i as i8 { 1 } else { 0 };
+        let mut spr_idx = 0usize;
+        let mut flash_a = 0u8;
+        let mut flash_col = rgb(255, 255, 255);
+        if let Some(s) = act_step {
+            let pct = anim_pct(s, now);
+            match s.kind {
+                AN_STRIKE => {
+                    let hit1 = strike_hit1(game, s);
+                    if s.actor >= 0 && s.actor as usize == i {
+                        if pct >= 8 && pct <= 90 {
+                            spr_idx = 1;
+                        }
+                        if s.retal > 0 && pct >= STRIKE_HIT_RETAL && pct < STRIKE_HIT_RETAL + 18 {
+                            flash_a = 130;
+                        }
+                    }
+                    if s.target >= 0 && s.target as usize == i {
+                        if s.retal > 0 && pct >= 52 && pct <= 88 {
+                            spr_idx = 1;
+                        }
+                        if pct >= hit1 && pct < hit1 + 18 {
+                            flash_a = 140;
+                        }
+                    }
+                }
+                AN_HEAL => {
+                    if s.actor >= 0 && s.actor as usize == i && pct <= 85 {
+                        spr_idx = 1;
+                    }
+                    if s.target >= 0 && s.target as usize == i && pct > 10 && pct < 75 {
+                        flash_col = ACCENT_GREEN;
+                        flash_a = if ((now / 90) & 1) == 0 { 55 } else { 95 };
+                    }
+                }
+                AN_CAST => {
+                    if s.actor >= 0 && s.actor as usize == i && pct <= 80 {
+                        spr_idx = 1;
+                    }
+                }
+                _ => {}
+            }
+        }
         let spr = &UNIT_SPRITES[u.kind as usize][spr_idx];
         let top = sy - 32;
-        if strike_target == i as i8 && hit_phase {
-            // спалах влучення: білий силует через 2px-підсвітку
-            blit(spr, sx - 13, top, clip);
-            blend_fill(sx - 9, top + 6, 18, 20, rgb(255, 255, 255), 90);
-        } else {
-            blit(spr, sx - 13, top, clip);
+        blit(spr, sx - 13, top, clip);
+        if flash_a > 0 {
+            blend_fill(sx - 9, top + 6, 18, 20, flash_col, flash_a);
         }
-        // смужка HP
-        let ratio = u.hp * 100 / u.max_hp.max(1);
+        // смужка HP (до влучення показуємо HP до удару)
+        let disp_hp = hp_over.unwrap_or(u.hp);
+        let max_hp = u.max_hp.max(1);
+        let ratio = disp_hp * 100 / max_hp;
         let bw = if ratio < 35 { 18 } else { 20 };
         let bx = sx - 10;
         let by = top - 5;
@@ -739,6 +1058,183 @@ fn draw_field(game: &Game, ui: &Ui, now: u32) {
     let _ = clip;
 }
 
+fn torso_pos(cell: usize, cam_x: i32, cam_y: i32) -> (i32, i32) {
+    let (wx, wy) = cell_center(cell);
+    (wx - cam_x, wy - cam_y + FIELD_Y - 16)
+}
+
+fn target_torso(game: &Game, s: &AnimStep, cam_x: i32, cam_y: i32) -> (i32, i32) {
+    if s.cell >= 0 {
+        torso_pos(s.cell as usize, cam_x, cam_y)
+    } else if s.target >= 0 && (s.target as usize) < game.unit_count {
+        torso_pos(game.cell_of(s.target as usize), cam_x, cam_y)
+    } else {
+        (160, FIELD_Y + 60)
+    }
+}
+
+fn actor_torso(game: &Game, s: &AnimStep, cam_x: i32, cam_y: i32) -> Option<(i32, i32)> {
+    if s.actor >= 0 && (s.actor as usize) < game.unit_count {
+        Some(torso_pos(game.cell_of(s.actor as usize), cam_x, cam_y))
+    } else {
+        None
+    }
+}
+
+fn draw_heal_fx(tx: i32, ty: i32, pct: i32, dmg: i32, clip: Rect) {
+    let p = pct.clamp(0, 100);
+    let rad = 8 + p * 12 / 100;
+    draw_circle(tx, ty, rad, ACCENT_GREEN, clip);
+    draw_circle(tx, ty, rad - 4, rgb(200, 255, 210), clip);
+    if p > 15 && p < 80 {
+        blend_fill(tx - 10, ty - 12, 20, 24, ACCENT_GREEN, 50);
+    }
+    for k in 0..3 {
+        let ph = (p + k * 33) % 100;
+        let py = ty + 12 - ph * 34 / 100;
+        let px = tx - 12 + k * 12;
+        let c = if ((ph / 16 + k as i32) & 1) == 0 {
+            rgb(225, 255, 225)
+        } else {
+            ACCENT_GREEN
+        };
+        draw_plus(px, py, c, clip);
+    }
+    if dmg > 0 && p > 10 {
+        let rise = (p - 10) * 14 / 90;
+        let mut lb = LineBuf::<24>::new();
+        let _ = write!(lb, "+{}", dmg);
+        text_centered(tx, ty - 16 - rise, lb.as_str(), FontKind::Bold, ACCENT_GREEN);
+    }
+}
+
+fn draw_haste_fx(tx: i32, ty: i32, pct: i32, clip: Rect) {
+    let p = pct.clamp(0, 100);
+    draw_circle(tx, ty, 10 + p * 12 / 100, ACCENT_CYAN, clip);
+    draw_circle(tx, ty, 4 + p * 8 / 100, rgb(205, 245, 255), clip);
+    for k in 0..3 {
+        let ph = (p + k * 33) % 100;
+        let yy = ty + 15 - ph * 36 / 100;
+        let xx = tx - 10 + k * 10;
+        draw_line(xx - 4, yy + 3, xx, yy - 3, ACCENT_CYAN, clip);
+        draw_line(xx + 4, yy + 3, xx, yy - 3, rgb(220, 250, 255), clip);
+    }
+    text_centered(tx, ty - 23, "HASTE", FontKind::Small, ACCENT_CYAN);
+}
+
+fn draw_spell_fx(
+    game: &Game,
+    s: &AnimStep,
+    pct: i32,
+    now: u32,
+    cam_x: i32,
+    cam_y: i32,
+    clip: Rect,
+) {
+    let spell = s.spell as usize;
+    if spell >= SP_COUNT {
+        return;
+    }
+    let (tx, ty) = target_torso(game, s, cam_x, cam_y);
+    let caster = actor_torso(game, s, cam_x, cam_y);
+    let p = pct.clamp(0, 100);
+    match spell {
+        x if x == SP_BOLT as usize => {
+            let hit_at = 46;
+            if p < hit_at {
+                if let Some((ax, ay)) = caster {
+                    let ex = ax + (tx - ax) * p / hit_at;
+                    let ey = ay + (ty - ay) * p / hit_at;
+                    let segs = 6;
+                    let (mut px, mut py) = (ax, ay);
+                    for k in 1..=segs {
+                        let x = ax + (ex - ax) * k / segs;
+                        let y = ay + (ey - ay) * k / segs;
+                        let wob = (((now / 33) as i32 + k) % 3 - 1) * 4;
+                        let (nx, ny) = if k == segs {
+                            (x, y)
+                        } else if (ex - ax).abs() >= (ey - ay).abs() {
+                            (x, y + wob)
+                        } else {
+                            (x + wob, y)
+                        };
+                        draw_line(px, py, nx, ny, ACCENT_CYAN, clip);
+                        draw_line(px, py - 1, nx, ny - 1, rgb(240, 250, 255), clip);
+                        px = nx;
+                        py = ny;
+                    }
+                    put_px(ex, ey, rgb(255, 255, 255), clip);
+                }
+            }
+            if p >= 40 {
+                let age = (p - 40).clamp(0, 100);
+                draw_sparks(tx, ty, 6 + age * 18 / 100, rgb(255, 242, 170), clip);
+                draw_circle(tx, ty, 10 + age * 18 / 100, ACCENT_CYAN, clip);
+            }
+            if s.dmg > 0 && p >= 40 {
+                let rise = (p - 40).max(0) * 14 / 100;
+                let mut lb = LineBuf::<24>::new();
+                let _ = write!(lb, "-{}", s.dmg);
+                text_centered(tx, ty - 16 - rise, lb.as_str(), FontKind::Bold, ACCENT_GOLD);
+            }
+        }
+        x if x == SP_HEAL as usize => {
+            draw_heal_fx(tx, ty, p, s.dmg, clip);
+        }
+        x if x == SP_HASTE as usize => {
+            draw_haste_fx(tx, ty, p, clip);
+        }
+        x if x == SP_FIREBALL as usize => {
+            let hit_at = 45;
+            if p < hit_at {
+                if let Some((ax, ay)) = caster {
+                    let bx = ax + (tx - ax) * p / hit_at;
+                    let by = ay + (ty - ay) * p / hit_at - (p * (100 - p) * 14 / 2500);
+                    let (dx, dy) = (tx - ax, ty - ay);
+                    let len = dx.abs().max(dy.abs()).max(1);
+                    let tail_x = bx - dx * 9 / len;
+                    let tail_y = by - dy * 9 / len;
+                    draw_line(tail_x, tail_y, bx, by, rgb(255, 110, 40), clip);
+                    draw_line(tail_x, tail_y - 1, bx, by - 1, rgb(255, 180, 70), clip);
+                    for oy in -2..=2 {
+                        for ox in -2..=2 {
+                            if ox * ox + oy * oy <= 5 {
+                                put_px(bx + ox, by + oy, rgb(255, 196, 80), clip);
+                            }
+                        }
+                    }
+                    put_px(bx, by, rgb(255, 255, 220), clip);
+                }
+            }
+            if p >= hit_at - 5 {
+                let age = (p - (hit_at - 5)).clamp(0, 60);
+                let r1 = 8 + age * 40 / 55;
+                let r2 = 4 + age * 28 / 55;
+                draw_circle(tx, ty, r1, rgb(255, 110, 40), clip);
+                draw_circle(tx, ty, r2, rgb(255, 232, 120), clip);
+                for (k, (dx, dy)) in SPARK_DIRS.iter().enumerate() {
+                    let rr = (r1 - 4 + (k as i32 % 3) * 5).max(2);
+                    let px = tx + dx * rr / 10;
+                    let py = ty + dy * rr / 10;
+                    put_px(px, py, rgb(255, 240, 160), clip);
+                    put_px(px + 1, py, rgb(255, 140, 50), clip);
+                    put_px(px, py + 1, rgb(255, 140, 50), clip);
+                }
+                if p > hit_at && p < hit_at + 22 {
+                    blend_fill(tx - 24, ty - 20, 48, 40, rgb(255, 220, 140), 60);
+                }
+            }
+            if s.dmg > 0 && p >= hit_at {
+                let rise = (p - hit_at) * 14 / 100;
+                let mut lb = LineBuf::<24>::new();
+                let _ = write!(lb, "-{}", s.dmg);
+                text_centered(tx, ty - 18 - rise, lb.as_str(), FontKind::Bold, ACCENT_GOLD);
+            }
+        }
+        _ => {}
+    }
+}
+
 fn draw_step_fx(
     game: &Game,
     ui: &Ui,
@@ -748,85 +1244,85 @@ fn draw_step_fx(
     clip: Rect,
 ) {
     let s = &ui.steps[0];
-    let e = now.wrapping_sub(s.t0).min(s.dur);
+    let pct = anim_pct(s, now);
     match s.kind {
         AN_STRIKE => {
-            let pct = (e * 100 / s.dur.max(1)) as i32;
-            if pct > 25 {
-                let t = s.target as usize;
-                if t < game.unit_count {
-                    let (wx, wy) = cell_center(cell_of_xy(game.units[t].x, game.units[t].y));
-                    let sx = wx - cam_x;
-                    let sy = wy - cam_y + FIELD_Y - 24 - pct * 12 / 100;
-                    let mut lb = LineBuf::<24>::new();
-                    let _ = write!(lb, "-{}", s.dmg);
-                    text_centered(sx, sy, lb.as_str(), FontKind::Bold, ACCENT_RED);
-                    if s.killed {
-                        text_centered(sx, sy - 16, "DOWN", FontKind::Small, ACCENT_GOLD);
+            let shooter = actor_shoots(game, s);
+            let hit1 = strike_hit1(game, s);
+            let t_pos = if s.target >= 0 && (s.target as usize) < game.unit_count {
+                Some(torso_pos(game.cell_of(s.target as usize), cam_x, cam_y))
+            } else {
+                None
+            };
+            let a_pos = actor_torso(game, s, cam_x, cam_y);
+            if shooter {
+                if pct < hit1 {
+                    if let (Some((ax, ay)), Some((tx, ty))) = (a_pos, t_pos) {
+                        let p = (pct * 100 / hit1).clamp(0, 100);
+                        let bx = ax + (tx - ax) * p / 100;
+                        let by = ay + (ty - ay) * p / 100 - (p * (100 - p) * 12 / 2500);
+                        let (dx, dy) = (tx - ax, ty - ay);
+                        let len = dx.abs().max(dy.abs()).max(1);
+                        let tail_x = bx - dx * 8 / len;
+                        let tail_y = by - dy * 8 / len;
+                        draw_line(tail_x, tail_y, bx, by, ACCENT_GOLD, clip);
+                        put_px(bx, by, rgb(255, 255, 255), clip);
+                        put_px(bx + 1, by, rgb(255, 225, 130), clip);
                     }
                 }
-                if s.retal > 0 && s.actor >= 0 {
-                    let a = s.actor as usize;
-                    let (wx, wy) = cell_center(cell_of_xy(game.units[a].x, game.units[a].y));
+            }
+            if pct >= hit1 {
+                let age = (pct - hit1).clamp(0, 100);
+                if let Some((tx, ty)) = t_pos {
+                    if !shooter {
+                        let l = 14 + age * 6 / 100;
+                        draw_line(tx - l, ty - l, tx + l, ty + l, rgb(255, 255, 255), clip);
+                        draw_line(tx - l, ty + l / 3, tx + l, ty - l / 3, ACCENT_GOLD, clip);
+                    }
+                    draw_sparks(tx, ty, 6 + age * 16 / 100, ACCENT_GOLD, clip);
+                    if age < 22 {
+                        blend_fill(tx - 10, ty - 12, 20, 24, rgb(255, 255, 255), 70);
+                    }
+                    if s.dmg > 0 {
+                        let rise = age * 14 / 100;
+                        let mut lb = LineBuf::<24>::new();
+                        let _ = write!(lb, "-{}", s.dmg);
+                        text_centered(tx, ty - 18 - rise, lb.as_str(), FontKind::Bold, ACCENT_RED);
+                        if s.killed {
+                            text_centered(tx, ty - 34 - rise, "DOWN", FontKind::Small, ACCENT_GOLD);
+                        }
+                    }
+                }
+            }
+            if s.retal > 0 && pct >= STRIKE_HIT_RETAL {
+                if let Some((ax, ay)) = a_pos {
+                    let age = (pct - STRIKE_HIT_RETAL).clamp(0, 100);
+                    draw_sparks(ax, ay, 5 + age * 10 / 100, ACCENT_CYAN, clip);
                     let mut lb = LineBuf::<24>::new();
                     let _ = write!(lb, "-{}", s.retal);
-                    text_centered(
-                        wx - cam_x,
-                        wy - cam_y + FIELD_Y - 30 - pct * 8 / 100,
-                        lb.as_str(),
-                        FontKind::Small,
-                        ACCENT_CYAN,
-                    );
+                    text_centered(ax, ay - 16 - age * 10 / 100, lb.as_str(), FontKind::Small, ACCENT_CYAN);
                 }
             }
         }
         AN_HEAL => {
-            let t = s.target as usize;
-            if t < game.unit_count {
-                let (wx, wy) = cell_center(cell_of_xy(game.units[t].x, game.units[t].y));
-                let sx = wx - cam_x;
-                let sy = wy - cam_y + FIELD_Y - 26 - (e as i32) * 10 / s.dur.max(1) as i32;
-                let mut lb = LineBuf::<24>::new();
-                let _ = write!(lb, "+{}", s.dmg);
-                text_centered(sx, sy, lb.as_str(), FontKind::Bold, ACCENT_GREEN);
+            if s.target >= 0 && (s.target as usize) < game.unit_count {
+                let (tx, ty) = torso_pos(game.cell_of(s.target as usize), cam_x, cam_y);
+                draw_heal_fx(tx, ty, pct, s.dmg, clip);
             }
         }
         AN_CAST => {
-            draw_cut_in(game, ui, s, e);
+            if ui.cut_ins {
+                draw_cut_in(game, ui, s, pct);
+            }
+            draw_spell_fx(game, s, pct, now, cam_x, cam_y, clip);
         }
         _ => {}
     }
-    let _ = clip;
 }
 
-fn draw_cut_in(game: &Game, ui: &Ui, s: &AnimStep, e: u32) {
+fn draw_cut_in(game: &Game, ui: &Ui, s: &AnimStep, pct: i32) {
     let spell = s.spell as usize;
-    if spell >= SP_COUNT {
-        return;
-    }
-    // ціль: клітинка (FIREBALL) або юніт
-    let (mut sx, mut sy) = (160, FIELD_Y + 60);
-    if s.cell >= 0 {
-        let (wx, wy) = cell_center(s.cell as usize);
-        sx = wx - ui.cam_x;
-        sy = wy - ui.cam_y + FIELD_Y;
-    } else if s.target >= 0 && (s.target as usize) < game.unit_count {
-        let t = s.target as usize;
-        let (wx, wy) = cell_center(cell_of_xy(game.units[t].x, game.units[t].y));
-        sx = wx - ui.cam_x;
-        sy = wy - ui.cam_y + FIELD_Y;
-    }
-    // спалах на цілі
-    let pct = (e * 100 / s.dur.max(1)) as i32;
-    if pct > 35 {
-        blend_fill(sx - 16, sy - 16, 32, 32, rgb(255, 236, 160), 80);
-        if s.dmg > 0 {
-            let mut lb = LineBuf::<24>::new();
-            let _ = write!(lb, "-{}", s.dmg);
-            text_centered(sx, sy - 26 - pct * 8 / 100, lb.as_str(), FontKind::Bold, ACCENT_GOLD);
-        }
-    }
-    if !ui.cut_ins {
+    if spell >= SP_COUNT || !ui.cut_ins {
         return;
     }
     // аніме-cut-in: смуга 320×54 виїжджає зліва
@@ -845,9 +1341,9 @@ fn draw_cut_in(game: &Game, ui: &Ui, s: &AnimStep, e: u32) {
     fill(bx, band_y, SCREEN_W as u32, band_h as u32, rgb(18, 22, 40));
     fill(bx, band_y, SCREEN_W as u32, 2, ACCENT_GOLD);
     fill(bx, band_y + band_h - 2, SCREEN_W as u32, 2, ACCENT_GOLD);
-    // діагональні акценти
+    // діагональні акценти, що повзуть
     for k in 0..14 {
-        let x = bx + 190 + k * 9;
+        let x = bx + 178 + ((k * 9 + pct * 3) % 132);
         fill(x, band_y + 2, 3, band_h as u32 - 4, rgb(34, 40, 70));
     }
     // портрет героя (перший юніт сторони, що кастує)
@@ -968,54 +1464,138 @@ fn draw_hud(game: &Game, ui: &Ui) {
 
 // ── Малювання: нижня панель ──────────────────────────────────────────────────
 
-fn draw_bar(game: &Game, ui: &Ui) {
+/// Анімована іконка обраного заклинання 20×20.
+fn draw_spell_icon(sp: usize, x: i32, y: i32, now: u32) {
+    let pulse = ((now / 140) & 1) as i32;
+    fill(x, y, 20, 20, rgb(10, 12, 20));
+    stroke_rect(x, y, 20, 20, ACCENT_GOLD);
+    match sp {
+        0 => {
+            // BOLT — блискавка
+            let c = if pulse == 0 { ACCENT_CYAN } else { rgb(225, 248, 255) };
+            draw_line(x + 12, y + 3, x + 7, y + 9, c, BAR_CLIP);
+            draw_line(x + 7, y + 9, x + 13, y + 10, ACCENT_GOLD, BAR_CLIP);
+            draw_line(x + 13, y + 10, x + 8, y + 17, c, BAR_CLIP);
+            put_px(x + 7, y + 9, rgb(255, 255, 255), BAR_CLIP);
+        }
+        1 => {
+            // HEAL — пульсуючий хрест
+            let s = 3 + pulse;
+            fill(x + 10 - s, y + 9, (s * 2 + 1) as u32, 3, ACCENT_GREEN);
+            fill(x + 9, y + 10 - s, 3, (s * 2 + 1) as u32, ACCENT_GREEN);
+            put_px(x + 10, y + 10, rgb(230, 255, 230), BAR_CLIP);
+        }
+        2 => {
+            // HASTE — шеврони, що біжать
+            let off = ((now / 90) % 4) as i32;
+            for k in 0..3 {
+                let xx = x + 3 + ((k * 5 + off) % 12);
+                draw_line(xx, y + 5, xx + 4, y + 10, ACCENT_CYAN, BAR_CLIP);
+                draw_line(xx + 4, y + 10, xx, y + 15, ACCENT_CYAN, BAR_CLIP);
+            }
+        }
+        _ => {
+            // FIREBALL — пульсуюче вогняне коло
+            let r = 4 + pulse;
+            draw_circle(x + 10, y + 10, r, rgb(255, 120, 40), BAR_CLIP);
+            draw_circle(x + 10, y + 10, (r - 2).max(1), rgb(255, 225, 110), BAR_CLIP);
+            put_px(x + 10, y + 10, rgb(255, 255, 230), BAR_CLIP);
+        }
+    }
+}
+
+/// Картка обраного заклинання заміна картки юніта в режимі CAST.
+fn draw_spell_card(game: &Game, ui: &Ui, now: u32) {
+    let sp = (ui.spell as usize).min(SP_COUNT - 1);
+    fill(2, BAR_Y + 2, 150, 46, PANEL_BG);
+    stroke_rect(2, BAR_Y + 2, 150, 46, ACCENT_GOLD);
+    draw_spell_icon(sp, 4, BAR_Y + 4, now);
+    text(28, BAR_Y + 4, SPELL_NAME[sp], FontKind::Small, ACCENT_GOLD);
+    let mut lb = LineBuf::<24>::new();
+    let _ = write!(
+        lb,
+        "COST{} MANA{}",
+        SPELL_COST[sp],
+        game.hero_mana[game.turn_side as usize]
+    );
+    text(28, BAR_Y + 14, lb.as_str(), FontKind::Small, C_MANA);
+    let mut lb1 = LineBuf::<32>::new();
+    let mut lb2 = LineBuf::<32>::new();
+    match sp {
+        x if x == SP_BOLT as usize => {
+            let _ = write!(lb1, "DMG{}-{} RNG{}", BOLT_MIN, BOLT_MAX, BOLT_RANGE);
+            let _ = write!(lb2, "TAP ENEMY");
+        }
+        x if x == SP_HEAL as usize => {
+            let _ = write!(lb1, "HEAL {} HP", HEAL_HP);
+            let _ = write!(lb2, "TAP WOUNDED ALLY");
+        }
+        x if x == SP_HASTE as usize => {
+            let _ = write!(lb1, "SPD+2 {} ROUNDS", HASTE_ROUNDS);
+            let _ = write!(lb2, "TAP ALLY");
+        }
+        _ => {
+            let _ = write!(lb1, "DMG{}-{} 3x3", FIRE_MIN, FIRE_MAX);
+            let _ = write!(lb2, "RNG{} TAP CELL", FIRE_RANGE);
+        }
+    }
+    text(4, BAR_Y + 27, lb1.as_str(), FontKind::Small, TEXT_WHITE);
+    let hint_c = if ((now / 150) & 1) == 0 { ACCENT_CYAN } else { TEXT_MUTED };
+    text(4, BAR_Y + 37, lb2.as_str(), FontKind::Small, hint_c);
+}
+
+fn draw_bar(game: &Game, ui: &Ui, now: u32) {
     fill(0, BAR_Y, SCREEN_W as u32, BAR_H as u32, C_BAR_BG);
     fill(0, BAR_Y, SCREEN_W as u32, 1, C_BAR_LINE);
     let clip = BAR_CLIP;
 
-    // картка юніта
-    let idx_opt = if ui.info_unit >= 0 && (ui.info_unit as usize) < game.unit_count {
-        Some(ui.info_unit as usize)
-    } else if game.active >= 0 {
-        Some(game.active as usize)
-    } else if game.mode == MODE_CAMPAIGN || game.mode == MODE_SKIRMISH {
-        (0..game.unit_count).find(|&i| game.units[i].alive && game.units[i].side == SIDE_PLAYER)
+    // картка юніта (або обраного заклинання в режимі CAST)
+    if ui.spell_mode {
+        draw_spell_card(game, ui, now);
     } else {
-        None
-    };
-    if let Some(idx) = idx_opt {
-        let u = &game.units[idx];
-        let st = unit_stats(u.kind);
-        fill(2, BAR_Y + 2, 48, 46, PANEL_BG);
-        stroke_rect(2, BAR_Y + 2, 48, 46, if u.side == SIDE_PLAYER { ACCENT_CYAN } else { ACCENT_RED });
-        blit(&UNIT_SPRITES[u.kind as usize][3], 4, BAR_Y + 3, clip);
-        text(53, BAR_Y + 3, st.name, FontKind::Small, TEXT_WHITE);
-        let mut lb = LineBuf::<24>::new();
-        let _ = write!(lb, "HP {}/{}", u.hp, u.max_hp);
-        text(53, BAR_Y + 14, lb.as_str(), FontKind::Small, if u.hp * 100 / u.max_hp.max(1) < 35 { C_HP_LOW } else { C_HP });
-        // смужка HP
-        fill(53, BAR_Y + 25, 64, 4, C_HP_BG);
-        fill(54, BAR_Y + 26, ((62 * u.hp / u.max_hp.max(1)).max(1)) as u32, 2, if u.hp * 100 / u.max_hp.max(1) < 35 { C_HP_LOW } else { C_HP });
-        let mut lb2 = LineBuf::<28>::new();
-        let _ = write!(lb2, "ATK{} DEF{} MV{}", game.eff_atk(idx), game.eff_def(idx), game.eff_move(idx) / COST_ORTH);
-        text(53, BAR_Y + 31, lb2.as_str(), FontKind::Small, TEXT_MUTED);
-        let mut lb3 = LineBuf::<28>::new();
-        if u.defending {
-            let _ = write!(lb3, "DEFEND ");
+        let idx_opt = if ui.info_unit >= 0 && (ui.info_unit as usize) < game.unit_count {
+            Some(ui.info_unit as usize)
+        } else if game.active >= 0 {
+            Some(game.active as usize)
+        } else if game.mode == MODE_CAMPAIGN || game.mode == MODE_SKIRMISH {
+            (0..game.unit_count).find(|&i| game.units[i].alive && game.units[i].side == SIDE_PLAYER)
+        } else {
+            None
+        };
+        if let Some(idx) = idx_opt {
+            let u = &game.units[idx];
+            let st = unit_stats(u.kind);
+            fill(2, BAR_Y + 2, 48, 46, PANEL_BG);
+            stroke_rect(2, BAR_Y + 2, 48, 46, if u.side == SIDE_PLAYER { ACCENT_CYAN } else { ACCENT_RED });
+            blit(&UNIT_SPRITES[u.kind as usize][3], 4, BAR_Y + 3, clip);
+            text(53, BAR_Y + 3, st.name, FontKind::Small, TEXT_WHITE);
+            let mut lb = LineBuf::<24>::new();
+            let _ = write!(lb, "HP {}/{}", u.hp, u.max_hp);
+            text(53, BAR_Y + 14, lb.as_str(), FontKind::Small, if u.hp * 100 / u.max_hp.max(1) < 35 { C_HP_LOW } else { C_HP });
+            // смужка HP
+            fill(53, BAR_Y + 25, 64, 4, C_HP_BG);
+            fill(54, BAR_Y + 26, ((62 * u.hp / u.max_hp.max(1)).max(1)) as u32, 2, if u.hp * 100 / u.max_hp.max(1) < 35 { C_HP_LOW } else { C_HP });
+            let mut lb2 = LineBuf::<28>::new();
+            let _ = write!(lb2, "ATK{} DEF{} MV{}", game.eff_atk(idx), game.eff_def(idx), game.eff_move(idx) / COST_ORTH);
+            text(53, BAR_Y + 31, lb2.as_str(), FontKind::Small, TEXT_MUTED);
+            let mut lb3 = LineBuf::<28>::new();
+            if u.defending {
+                let _ = write!(lb3, "DEFEND ");
+            }
+            if u.haste_ttl > 0 {
+                let _ = write!(lb3, "HASTE ");
+            }
+            if st.first_strike {
+                let _ = write!(lb3, "FIRST ");
+            }
+            if st.anti_fly {
+                let _ = write!(lb3, "PIKE ");
+            }
+            if st.heal_power > 0 {
+                let _ = write!(lb3, "HEAL ");
+            }
+            text(53, BAR_Y + 40, lb3.as_str(), FontKind::Small, ACCENT_GOLD);
         }
-        if u.haste_ttl > 0 {
-            let _ = write!(lb3, "HASTE ");
-        }
-        if st.first_strike {
-            let _ = write!(lb3, "FIRST ");
-        }
-        if st.anti_fly {
-            let _ = write!(lb3, "PIKE ");
-        }
-        if st.heal_power > 0 {
-            let _ = write!(lb3, "HEAL ");
-        }
-        text(53, BAR_Y + 40, lb3.as_str(), FontKind::Small, ACCENT_GOLD);
     }
 
     // кнопки
@@ -1034,10 +1614,25 @@ fn draw_bar(game: &Game, ui: &Ui) {
         for i in 0..SP_COUNT {
             let r = spell_btn(i);
             let ok = game.turn_side == SIDE_PLAYER && game.hero_can_cast(SIDE_PLAYER, i as u8);
+            let sel = ui.spell == i as u8;
             let mut lb = LineBuf::<12>::new();
             let _ = write!(lb, "{} {}", SPELL_SHORT[i], SPELL_COST[i]);
-            let (bg, bd) = if ok { (C_CAST, ACCENT_GOLD) } else { (CARD_BG, BTN_STD_BORDER) };
-            draw_btn(r, lb.as_str(), FontKind::Small, bg, if ok { TEXT_WHITE } else { TEXT_MUTED }, bd);
+            if ok && sel {
+                // вибране заклинання — інверсія + пульсуюча рамка
+                let pulse = ((now / 170) & 1) == 0;
+                draw_btn(r, lb.as_str(), FontKind::Small, ACCENT_GOLD, rgb(18, 18, 28), ACCENT_GOLD);
+                stroke_rect(
+                    r.x + 1,
+                    r.y + 1,
+                    r.w - 2,
+                    r.h - 2,
+                    if pulse { rgb(255, 255, 255) } else { ACCENT_GOLD },
+                );
+            } else if ok {
+                draw_btn(r, lb.as_str(), FontKind::Small, C_CAST, TEXT_WHITE, ACCENT_GOLD);
+            } else {
+                draw_btn(r, lb.as_str(), FontKind::Small, CARD_BG, TEXT_MUTED, rgb(40, 46, 62));
+            }
         }
         draw_btn(BTN_CANCEL, "CANCEL", FontKind::Small, CARD_BG, TEXT_WHITE, BTN_STD_BORDER);
         return;
@@ -1284,6 +1879,9 @@ fn tap_bar(ui: &mut Ui, game: &mut Game, hw: &mut Board, p: Point) {
     } else if BTN_CAST.contains(p) {
         if !game.hero_cast_done[0] && game.hero_mana[0] >= 2 {
             ui.spell_mode = true;
+            ui.spell = (0..SP_COUNT)
+                .find(|&i| game.hero_can_cast(SIDE_PLAYER, i as u8))
+                .unwrap_or(0) as u8;
             ui.preview_target = -1;
         }
         ui.dirty_ui();
@@ -1862,7 +2460,7 @@ fn render(hw: &mut Board, ui: &mut Ui, game: &Game, now: u32) {
         fill(0, 0, SCREEN_W as u32, SCREEN_H as u32, C_VOID);
         draw_field(game, ui, now);
         draw_hud(game, ui);
-        draw_bar(game, ui);
+        draw_bar(game, ui, now);
         if ui.drawer_x > 0 {
             draw_drawer(ui, game, now);
         } else {
@@ -1893,7 +2491,7 @@ fn render(hw: &mut Board, ui: &mut Ui, game: &Game, now: u32) {
         ui.need_hud = false;
     }
     if ui.need_bar && !drawer_open {
-        draw_bar(game, ui);
+        draw_bar(game, ui, now);
         hw.present_rect(0, BAR_Y as u16, SCREEN_W as u16, BAR_H as u16);
         ui.need_bar = false;
     }
@@ -2130,6 +2728,13 @@ fn main() -> ! {
         if ui.want_save {
             ui.want_save = false;
             hw.save_best(SAVE_FILE, pack_save(&ui.to_saved()));
+        }
+
+        // ── Анімація вибору заклинання (іконка/підсвітка цілей)
+        if ui.step_n == 0 && ui.spell_mode && now.wrapping_sub(last_anim_tick) >= 110 {
+            last_anim_tick = now;
+            ui.need_field = true;
+            ui.need_bar = true;
         }
 
         // ── Кадр
