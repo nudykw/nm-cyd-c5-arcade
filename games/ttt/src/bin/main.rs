@@ -5,8 +5,9 @@ use core::fmt::Write;
 use cyd_c5_common::{
     Board, Fb, SCREEN_H, SCREEN_W, dump_frame_hex,
     ui::{
-        ACCENT_GOLD, BTN_STD_BG, BTN_STD_BORDER, BtnRect, FontKind, LineBuf, TEXT_MUTED,
-        TEXT_WHITE, draw_btn, draw_exit_btn, elapsed_ms, fill, rgb, text,
+        ACCENT_GOLD, BTN_STD_BG, BTN_STD_BORDER, BtnRect, DRAWER_W, DRAWER_X0, Drawer, FontKind,
+        LineBuf, TEXT_MUTED, TEXT_WHITE, draw_btn, draw_exit_btn, elapsed_ms, fill, rgb, text,
+        text_centered,
     },
 };
 use cyd_game_ttt::game::{AiMode, Cell, Game, selftest};
@@ -46,15 +47,18 @@ const C_O: Rgb565 = Rgb565::new(10, 48, 31);
 const C_WIN_X: Rgb565 = rgb(92, 34, 34);
 const C_WIN_O: Rgb565 = rgb(24, 92, 64);
 
-const CELL_W: i32 = 96;
-const CELL_H: i32 = 54;
+// Поле займає майже весь екран: статус — лише 18 px зверху, меню — у шухляді.
+const STATUS_H: i32 = 18;
+const CELL_W: i32 = 100;
+const CELL_H: i32 = 70;
 const CELL_GAP: i32 = 4;
-const BOARD_X: i32 = 12;
-const BOARD_Y: i32 = 34;
+const BOARD_X: i32 = 2;
+const BOARD_Y: i32 = 20;
 
-const BTN_NEW: BtnRect = BtnRect::new(12, 208, 90, 28);
-const BTN_AI: BtnRect = BtnRect::new(110, 208, 102, 28);
-const BTN_EXIT: BtnRect = BtnRect::new(220, 208, 88, 28);
+// Кнопки шухляди (меню праворуч, 240 px).
+const DR_NEW: BtnRect = BtnRect::new(DRAWER_X0 + 8, 60, (DRAWER_W - 16) as u32, 30);
+const DR_AI: BtnRect = BtnRect::new(DRAWER_X0 + 8, 98, (DRAWER_W - 16) as u32, 30);
+const DR_EXIT: BtnRect = BtnRect::new(DRAWER_X0 + 8, 138, (DRAWER_W - 16) as u32, 30);
 
 fn cell_rect(i: usize) -> Rectangle {
     let col = (i % 3) as i32;
@@ -99,10 +103,10 @@ fn hit_board_area(p: Point) -> bool {
 }
 
 fn draw_status(g: &Game) {
-    fill(0, 0, SCREEN_W as u32, 30, C_BAR);
+    fill(0, 0, SCREEN_W as u32, STATUS_H as u32, C_BAR);
     let mut line = LineBuf::<24>::new();
     let _ = write!(line, "X:{} O:{} D:{}", g.wins_x, g.wins_o, g.draws);
-    text(8, 6, line.as_str(), FontKind::Bold, TEXT_WHITE);
+    text(6, 4, line.as_str(), FontKind::Small, TEXT_WHITE);
 
     let (msg, color) = if g.over {
         match g.winner() {
@@ -115,13 +119,38 @@ fn draw_status(g: &Game) {
     } else {
         ("TURN: O", C_O)
     };
-    let mx = SCREEN_W - (msg.len() as i32) * 9 - 8;
-    text(mx, 6, msg, FontKind::Bold, color);
+    let mx = SCREEN_W - (msg.len() as i32) * 6 - 6;
+    text(mx, 4, msg, FontKind::Small, color);
 }
 
-fn redraw(g: &Game) {
-    fill(0, 0, SCREEN_W as u32, SCREEN_H as u32, C_BG);
-    draw_status(g);
+fn ai_label(mode: AiMode) -> (&'static str, Rgb565) {
+    match mode {
+        AiMode::Hard => ("AI: HARD", rgb(24, 78, 56)),
+        AiMode::Easy => ("AI: EASY", rgb(34, 88, 112)),
+        AiMode::Off => ("2 PLAYER", BTN_STD_BG),
+    }
+}
+
+fn draw_drawer(g: &Game, drawer: &Drawer) {
+    drawer.draw_scrim(90);
+    drawer.draw_panel();
+    text_centered(SCREEN_W - DRAWER_W / 2, 8, "TIC-TAC-TOE", FontKind::Bold, ACCENT_GOLD);
+    let mut line = LineBuf::<24>::new();
+    let _ = write!(line, "X:{} O:{} D:{}", g.wins_x, g.wins_o, g.draws);
+    text(DRAWER_X0 + 10, 34, line.as_str(), FontKind::Small, TEXT_MUTED);
+
+    draw_btn(DR_NEW, "NEW GAME", FontKind::Bold, BTN_STD_BG, TEXT_WHITE, BTN_STD_BORDER);
+    let (lbl, bg) = ai_label(g.ai_mode);
+    draw_btn(DR_AI, lbl, FontKind::Bold, bg, TEXT_WHITE, BTN_STD_BORDER);
+    draw_exit_btn(DR_EXIT, FontKind::Bold);
+
+    text(DRAWER_X0 + 10, 184, "TAP RIGHT TAB TO OPEN", FontKind::Small, TEXT_MUTED);
+    text(DRAWER_X0 + 10, 198, "TAP LEFT SIDE TO CLOSE", FontKind::Small, TEXT_MUTED);
+    fill(DRAWER_X0 + 10, 214, 220, 1, BTN_STD_BORDER);
+    text(DRAWER_X0 + 10, 220, "UART: N NEW, A MODE, 1-9 CELL", FontKind::Small, TEXT_MUTED);
+}
+
+fn draw_board(g: &Game) {
     let win = g.winning_line();
     let w_who = g.winner();
     let win_bg = if w_who == 1 { C_WIN_X } else { C_WIN_O };
@@ -139,8 +168,8 @@ fn redraw(g: &Game) {
         let c = r.center();
         match g.b[i] {
             Cell::X => {
-                let dx = 18;
-                let dy = 12;
+                let dx = 20;
+                let dy = 15;
                 let _ = Line::new(Point::new(c.x - dx, c.y - dy), Point::new(c.x + dx, c.y + dy))
                     .into_styled(PrimitiveStyle::with_stroke(C_X, 6))
                     .draw(&mut Fb);
@@ -149,7 +178,7 @@ fn redraw(g: &Game) {
                     .draw(&mut Fb);
             }
             Cell::O => {
-                let _ = Circle::new(Point::new(c.x - 15, c.y - 15), 30)
+                let _ = Circle::new(Point::new(c.x - 18, c.y - 18), 36)
                     .into_styled(PrimitiveStyle::with_stroke(C_O, 5))
                     .draw(&mut Fb);
             }
@@ -162,32 +191,20 @@ fn redraw(g: &Game) {
         let p0 = cell_rect(l[0]).center();
         let p2 = cell_rect(l[2]).center();
         let _ = Line::new(p0, p2)
-            .into_styled(PrimitiveStyle::with_stroke(ACCENT_GOLD, 5))
+            .into_styled(PrimitiveStyle::with_stroke(ACCENT_GOLD, 6))
             .draw(&mut Fb);
     }
+}
 
-    draw_btn(
-        BTN_NEW,
-        "NEW",
-        FontKind::Bold,
-        BTN_STD_BG,
-        TEXT_WHITE,
-        BTN_STD_BORDER,
-    );
-    let (ai_lbl, ai_bg) = match g.ai_mode {
-        AiMode::Hard => ("AI:HARD", rgb(24, 78, 56)),
-        AiMode::Easy => ("AI:EASY", rgb(34, 88, 112)),
-        AiMode::Off => ("2 PLAYR", BTN_STD_BG),
-    };
-    draw_btn(
-        BTN_AI,
-        ai_lbl,
-        FontKind::Bold,
-        ai_bg,
-        TEXT_WHITE,
-        BTN_STD_BORDER,
-    );
-    draw_exit_btn(BTN_EXIT, FontKind::Bold);
+fn redraw(g: &Game, drawer: &Drawer) {
+    fill(0, 0, SCREEN_W as u32, SCREEN_H as u32, C_BG);
+    draw_status(g);
+    draw_board(g);
+    if drawer.is_open() {
+        draw_drawer(g, drawer);
+    } else {
+        drawer.draw_handle();
+    }
 }
 
 #[esp_hal::main]
@@ -200,7 +217,8 @@ fn main() -> ! {
     let mut best_wins = board.load_best(SAVE_FILE);
     game.wins_x = best_wins;
 
-    redraw(&game);
+    let mut drawer = Drawer::new();
+    redraw(&game, &drawer);
     let t0 = esp_hal::time::Instant::now();
     board.present_all();
     println!("TTT: старт, кадр = {} ms", elapsed_ms(t0));
@@ -210,7 +228,8 @@ fn main() -> ! {
     }
 
     let mut was_pressed = false;
-    let mut press_pt = Point::zero();
+    let mut down_pt = Point::zero();
+    let mut last_pt = Point::zero();
 
     loop {
         let mut sim_tap: Option<Point> = None;
@@ -223,9 +242,18 @@ fn main() -> ! {
                     println!("TTT: вихід у GameLauncher");
                     board.exit_to_launcher();
                 }
-                b'N' | b'n' => sim_tap = Some(Point::new(BTN_NEW.x + 10, BTN_NEW.y + 10)),
-                b'A' | b'a' => sim_tap = Some(Point::new(BTN_AI.x + 10, BTN_AI.y + 10)),
-                b'1'..=b'9' => {
+                b'N' | b'n' => {
+                    game.reset();
+                    redraw(&game, &drawer);
+                    board.present_all();
+                }
+                b'A' | b'a' => {
+                    game.ai_mode = game.ai_mode.next();
+                    game.reset();
+                    redraw(&game, &drawer);
+                    board.present_all();
+                }
+                b'1'..=b'9' if !drawer.is_open() => {
                     let idx = (ch - b'1') as usize;
                     sim_tap = Some(cell_rect(idx).center());
                 }
@@ -234,45 +262,56 @@ fn main() -> ! {
         }
 
         let pressed = board.touch.pressed();
-        let triggered_pt = if let Some(pt) = sim_tap {
-            Some(pt)
+        let triggered: Option<(Point, Point)> = if let Some(pt) = sim_tap {
+            Some((pt, pt))
         } else if pressed && !was_pressed {
             board.delay.delay_millis(6);
             if board.touch.pressed() {
-                press_pt = board.touch.point();
+                down_pt = board.touch.point();
+                last_pt = down_pt;
                 was_pressed = true;
             }
             None
         } else if pressed && was_pressed {
-            press_pt = board.touch.point();
+            last_pt = board.touch.point();
             None
         } else if !pressed && was_pressed {
             was_pressed = false;
-            Some(press_pt)
+            Some((down_pt, last_pt))
         } else {
             None
         };
 
-        if let Some(p) = triggered_pt {
-
-            if BTN_EXIT.contains(p) {
-                if game.wins_x > best_wins {
-                    board.save_best(SAVE_FILE, game.wins_x);
+        if let Some((down, p)) = triggered {
+            if drawer.is_open() {
+                if p.x < DRAWER_X0 {
+                    drawer.close();
+                    redraw(&game, &drawer);
+                    board.present_all();
+                } else if DR_EXIT.contains(p) {
+                    if game.wins_x > best_wins {
+                        board.save_best(SAVE_FILE, game.wins_x);
+                    }
+                    board.exit_to_launcher();
+                } else if DR_NEW.contains(p) {
+                    game.reset();
+                    drawer.close();
+                    redraw(&game, &drawer);
+                    board.present_all();
+                } else if DR_AI.contains(p) {
+                    game.ai_mode = game.ai_mode.next();
+                    game.reset();
+                    redraw(&game, &drawer);
+                    board.present_all();
                 }
-                board.exit_to_launcher();
-            } else if BTN_NEW.contains(p) {
-                game.reset();
-                redraw(&game);
-                board.present_all();
-            } else if BTN_AI.contains(p) {
-                game.ai_mode = game.ai_mode.next();
-                game.reset();
-                redraw(&game);
+            } else if drawer.handle_hit(down) && drawer.handle_hit(p) {
+                drawer.open();
+                redraw(&game, &drawer);
                 board.present_all();
             } else if game.over && hit_board_area(p) {
                 // Після перемоги чи нічиєї тап по полю одразу починає нову партію!
                 game.reset();
-                redraw(&game);
+                redraw(&game, &drawer);
                 board.present_all();
             } else if let Some(i) = hit_cell(p)
                 && !game.over
@@ -305,12 +344,12 @@ fn main() -> ! {
 
                 // Спершу оновлюємо екран (повністю при завершенні гри, щоб підсвітити всі 3 клітинки і лінію!),
                 // і лише після малювання зберігаємо рекорд на SD!
-                redraw(&game);
+                redraw(&game, &drawer);
                 if game.over {
                     board.present_all();
                 } else {
                     present_cell(&mut board, i);
-                    board.present_rect(0, 0, SCREEN_W as u16, 30);
+                    board.present_rect(0, 0, SCREEN_W as u16, STATUS_H as u16);
                 }
                 if raised_best {
                     board.save_best(SAVE_FILE, best_wins);
@@ -333,13 +372,13 @@ fn main() -> ! {
                                 game.turn_x = true;
                             }
                         }
-                        redraw(&game);
+                        redraw(&game, &drawer);
                         if game.over {
                             // ВАЖЛИВО: при перемозі O перемальовуємо УСЕ поле (усі 3 виграшні клітинки + золоту лінію)!
                             board.present_all();
                         } else {
                             present_cell(&mut board, m);
-                            board.present_rect(0, 0, SCREEN_W as u16, 30);
+                            board.present_rect(0, 0, SCREEN_W as u16, STATUS_H as u16);
                         }
                     }
                     was_pressed = board.touch.pressed();

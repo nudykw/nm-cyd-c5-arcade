@@ -3,11 +3,11 @@
 
 use core::{fmt::Write, mem::MaybeUninit};
 use cyd_c5_common::{
-    Board, dump_frame_hex, fb_mut,
+    Board, SCREEN_H, SCREEN_W, dump_frame_hex, fb_mut,
     ui::{
         ACCENT_CYAN, ACCENT_GOLD, ACCENT_GREEN, BG_DEEP, BTN_STD_BG, BTN_STD_BORDER,
-        BtnRect, CARD_BG, FontKind, LineBuf, PANEL_BG, TEXT_MUTED, TEXT_WHITE, blend_fill, draw_btn,
-        draw_demo_btn, draw_exit_btn, elapsed_ms, fill, rgb, stroke_rect, text,
+        BtnRect, CARD_BG, DRAWER_W, DRAWER_X0, Drawer, FontKind, LineBuf, TEXT_MUTED, TEXT_WHITE,
+        blend_fill, draw_btn, draw_exit_btn, elapsed_ms, fill, rgb, stroke_rect, text,
         text_centered, u32_str,
     },
 };
@@ -47,24 +47,27 @@ static mut GAME_CELL: MaybeUninit<Sokoban> = MaybeUninit::uninit();
 
 const FP: i64 = 1 << 16;
 
-// Геометрія екрана
-const BOARD_TOP: i32 = 22;
-const BOARD_BOTTOM: i32 = 210;
+// Геометрія екрана: 3D-сцена займає весь екран (0..240), HUD — напівпрозорий оверлей.
+const BOARD_TOP: i32 = 0;
+const BOARD_BOTTOM: i32 = SCREEN_H - 1;
 const CX: i32 = 160;
-const CY: i32 = 118;
+const CY: i32 = 120;
 
-// Компактний D-pad ліворуч над кнопками (дублює свайпи)
-const DP_UP: BtnRect = BtnRect::new(20, 136, 26, 22);
-const DP_LEFT: BtnRect = BtnRect::new(2, 160, 26, 22);
-const DP_RIGHT: BtnRect = BtnRect::new(38, 160, 26, 22);
-const DP_DOWN: BtnRect = BtnRect::new(20, 184, 26, 22);
+// Компактний D-pad ліворуч (оверлей на сцену)
+const DP_UP: BtnRect = BtnRect::new(20, 150, 26, 22);
+const DP_LEFT: BtnRect = BtnRect::new(2, 174, 26, 22);
+const DP_RIGHT: BtnRect = BtnRect::new(38, 174, 26, 22);
+const DP_DOWN: BtnRect = BtnRect::new(20, 198, 26, 22);
 const DP_BG: Rgb565 = rgb(34, 44, 62);
 
-const BTN_ROT: BtnRect = BtnRect::new(4, 214, 58, 22);
-const BTN_UNDO: BtnRect = BtnRect::new(66, 214, 58, 22);
-const BTN_RESET: BtnRect = BtnRect::new(128, 214, 58, 22);
-const BTN_DEMO: BtnRect = BtnRect::new(190, 214, 58, 22);
-const BTN_EXIT: BtnRect = BtnRect::new(252, 214, 64, 22);
+// Часті дії лишаються на екрані (оверлей праворуч знизу)
+const BTN_ROT: BtnRect = BtnRect::new(196, 212, 58, 22);
+const BTN_UNDO: BtnRect = BtnRect::new(258, 212, 58, 22);
+
+// Меню (RESET/DEMO/EXIT) — у шухляді
+const DR_RESET: BtnRect = BtnRect::new(DRAWER_X0 + 8, 104, (DRAWER_W - 16) as u32, 32);
+const DR_DEMO: BtnRect = BtnRect::new(DRAWER_X0 + 8, 144, (DRAWER_W - 16) as u32, 32);
+const DR_EXIT: BtnRect = BtnRect::new(DRAWER_X0 + 8, 184, (DRAWER_W - 16) as u32, 32);
 
 // Палітра 3D
 const WALL_TOP: Rgb565 = rgb(104, 128, 160);
@@ -96,6 +99,7 @@ struct Ui {
     anim: Option<Anim>,
     clean_frames: u32,
     best: u32,
+    drawer: Drawer,
 }
 
 // ---------- Растеризація ----------
@@ -476,9 +480,9 @@ fn draw_dpad() {
 }
 
 fn draw_hud(game: &Sokoban, ui: &Ui) {
-    fill(0, 0, 320, BOARD_TOP as u32, PANEL_BG);
-    fill(0, BOARD_TOP - 1, 320, 1, rgb(64, 88, 128));
-    text(6, 3, "3D SOKOBAN", FontKind::Bold, ACCENT_GOLD);
+    // Напівпрозора смуга статусу: не забирає висоту у 3D-сцени
+    blend_fill(0, 0, SCREEN_W as u32, 20, BG_DEEP, 165);
+    text(4, 1, "3D SOKOBAN", FontKind::Bold, ACCENT_GOLD);
 
     let mut l = LineBuf::<28>::new();
     let mut n1 = [0u8; 10];
@@ -493,7 +497,7 @@ fn draw_hud(game: &Sokoban, ui: &Ui) {
         u32_str(game.moves, &mut n3),
         u32_str(game.pushes, &mut n4)
     );
-    text(110, 3, l.as_str(), FontKind::Small, TEXT_MUTED);
+    text(98, 5, l.as_str(), FontKind::Small, TEXT_MUTED);
 
     let mut b = LineBuf::<20>::new();
     let mut m1 = [0u8; 10];
@@ -504,10 +508,10 @@ fn draw_hud(game: &Sokoban, ui: &Ui) {
         u32_str(game.boxes_on_goals() as u32, &mut m1),
         u32_str(game.box_count() as u32, &mut m2)
     );
-    let bx = 320 - 6 - (b.as_str().len() as i32) * 6;
-    text(bx, 3, b.as_str(), FontKind::Small, ACCENT_CYAN);
+    let bx = 320 - 4 - (b.as_str().len() as i32) * 6;
+    text(bx, 5, b.as_str(), FontKind::Small, ACCENT_CYAN);
 
-    // D-pad і кнопки
+    // D-pad і часті кнопки — поверх сцени
     draw_dpad();
     draw_btn(BTN_ROT, "ROTATE", FontKind::Small, BTN_STD_BG, TEXT_WHITE, BTN_STD_BORDER);
     let undo_fg = if game.can_undo() && !ui.demo {
@@ -516,9 +520,6 @@ fn draw_hud(game: &Sokoban, ui: &Ui) {
         TEXT_MUTED
     };
     draw_btn(BTN_UNDO, "UNDO", FontKind::Small, BTN_STD_BG, undo_fg, BTN_STD_BORDER);
-    draw_btn(BTN_RESET, "RESET", FontKind::Small, CARD_BG, ACCENT_GOLD, BTN_STD_BORDER);
-    draw_demo_btn(BTN_DEMO, ui.demo, FontKind::Small);
-    draw_exit_btn(BTN_EXIT, FontKind::Small);
 
     // Банер перемоги під час анімації обертання
     if matches!(ui.anim.as_ref().map(|a| a.kind), Some(0)) {
@@ -526,6 +527,68 @@ fn draw_hud(game: &Sokoban, ui: &Ui) {
         stroke_rect(46, 96, 228, 56, ACCENT_GREEN);
         text_centered(160, 104, "LEVEL CLEARED", FontKind::Bold, ACCENT_GREEN);
         text_centered(160, 128, "3D SPIN...", FontKind::Small, TEXT_MUTED);
+    }
+}
+
+fn draw_drawer(game: &Sokoban, ui: &Ui) {
+    ui.drawer.draw_scrim(90);
+    ui.drawer.draw_panel();
+    let cx = DRAWER_X0 + DRAWER_W / 2;
+    text_centered(cx, 8, "3D SOKOBAN", FontKind::Bold, ACCENT_GOLD);
+
+    let mut l = LineBuf::<28>::new();
+    let mut n1 = [0u8; 10];
+    let mut n2 = [0u8; 10];
+    let _ = write!(
+        l,
+        "LEVEL {}/{}",
+        u32_str(game.level as u32 + 1, &mut n1),
+        u32_str(LEVEL_COUNT as u32, &mut n2)
+    );
+    text(DRAWER_X0 + 10, 38, l.as_str(), FontKind::Small, TEXT_WHITE);
+    let mut l2 = LineBuf::<32>::new();
+    let mut n3 = [0u8; 10];
+    let mut n4 = [0u8; 10];
+    let _ = write!(
+        l2,
+        "MOVES {}  PUSHES {}",
+        u32_str(game.moves, &mut n3),
+        u32_str(game.pushes, &mut n4)
+    );
+    text(DRAWER_X0 + 10, 52, l2.as_str(), FontKind::Small, TEXT_MUTED);
+    let mut l3 = LineBuf::<24>::new();
+    let mut m1 = [0u8; 10];
+    let mut m2 = [0u8; 10];
+    let _ = write!(
+        l3,
+        "BOXES {}/{}",
+        u32_str(game.boxes_on_goals() as u32, &mut m1),
+        u32_str(game.box_count() as u32, &mut m2)
+    );
+    text(DRAWER_X0 + 10, 66, l3.as_str(), FontKind::Small, ACCENT_CYAN);
+    text(DRAWER_X0 + 10, 86, "MENU", FontKind::Small, TEXT_MUTED);
+
+    draw_btn(DR_RESET, "RESET LEVEL", FontKind::Bold, CARD_BG, ACCENT_GOLD, BTN_STD_BORDER);
+    let demo_bg = if ui.demo { rgb(36, 134, 86) } else { BTN_STD_BG };
+    draw_btn(
+        DR_DEMO,
+        if ui.demo { "DEMO ON" } else { "DEMO" },
+        FontKind::Bold,
+        demo_bg,
+        TEXT_WHITE,
+        if ui.demo { ACCENT_GREEN } else { BTN_STD_BORDER },
+    );
+    draw_exit_btn(DR_EXIT, FontKind::Bold);
+    text(DRAWER_X0 + 10, 224, "TAP LEFT SIDE TO CLOSE", FontKind::Small, TEXT_MUTED);
+}
+
+fn render_frame(game: &Sokoban, ui: &Ui) {
+    render_scene(game, ui);
+    draw_hud(game, ui);
+    if ui.drawer.is_open() {
+        draw_drawer(game, ui);
+    } else {
+        ui.drawer.draw_handle();
     }
 }
 
@@ -548,11 +611,11 @@ fn main() -> ! {
         anim: None,
         clean_frames: 0,
         best: hw.load_best(SAVE_FILE),
+        drawer: Drawer::new(),
     };
 
     let t0 = Instant::now();
-    render_scene(game, &ui);
-    draw_hud(game, &ui);
+    render_frame(game, &ui);
     hw.present_all();
     println!(
         "SOKOBAN3D: старт, кадр = {} ms, demo={}, best={}",
@@ -588,6 +651,7 @@ fn main() -> ! {
                 b'D' | b'd' => {
                     ui.demo = !ui.demo;
                     ui.demo_ticks = 0;
+                    changed = true;
                 }
                 b'N' | b'n' => {
                     game.next_level();
@@ -667,41 +731,58 @@ fn main() -> ! {
             let dy = last_pt.y - press_pt.y;
             let adx = dx.abs();
             let ady = dy.abs();
+            let is_tap = adx < 18 && ady < 18;
 
-            if BTN_EXIT.contains(p) && adx < 18 && ady < 18 {
-                let score = game.level as u32 * 100 + game.moves.max(1);
-                if score > ui.best {
-                    ui.best = score;
-                    hw.save_best(SAVE_FILE, ui.best);
+            if ui.drawer.is_open() {
+                if is_tap {
+                    if ui.drawer.backdrop_hit(p) {
+                        ui.drawer.close();
+                        changed = true;
+                    } else if DR_RESET.contains(p) {
+                        game.reset();
+                        ui.drawer.close();
+                        changed = true;
+                    } else if DR_DEMO.contains(p) {
+                        ui.demo = !ui.demo;
+                        ui.demo_ticks = 0;
+                        ui.drawer.close();
+                        changed = true;
+                    } else if DR_EXIT.contains(p) {
+                        let score = game.level as u32 * 100 + game.moves.max(1);
+                        if score > ui.best {
+                            ui.best = score;
+                            hw.save_best(SAVE_FILE, ui.best);
+                        }
+                        println!("SOKOBAN3D: вихід у GameLauncher (best={})", ui.best);
+                        hw.exit_to_launcher();
+                    }
                 }
-                println!("SOKOBAN3D: вихід у GameLauncher (best={})", ui.best);
-                hw.exit_to_launcher();
-            } else if BTN_DEMO.contains(p) && adx < 18 && ady < 18 {
-                ui.demo = !ui.demo;
-                ui.demo_ticks = 0;
+            } else if ui.drawer.handle_hit(p) && ui.drawer.handle_hit(last_pt) && is_tap {
+                // Тап строго по язичку (10×56 px) — відкрити шухляду.
+                // Свайп від краю прибрано; протягування з язичка не робить ходу.
+                ui.drawer.open();
                 changed = true;
-            } else if BTN_ROT.contains(p) && adx < 18 && ady < 18 {
+            } else if ui.drawer.handle_hit(p) {
+                // старт на язичку, але це протягування — ігноруємо
+            } else if BTN_ROT.contains(p) && is_tap {
                 ui.anim = Some(Anim {
                     frames: 0,
                     total: 14,
                     kind: 1,
                 });
-            } else if BTN_UNDO.contains(p) && adx < 18 && ady < 18 {
+            } else if BTN_UNDO.contains(p) && is_tap {
                 if game.undo() {
                     changed = true;
                 }
-            } else if BTN_RESET.contains(p) && adx < 18 && ady < 18 {
-                game.reset();
-                changed = true;
-            } else if adx < 18 && ady < 18 && tap_dir_button(p).is_some() {
+            } else if is_tap && tap_dir_button(p).is_some() {
                 let dir = tap_dir_button(p).unwrap();
                 if game.try_move(dir) != MoveResult::Blocked {
                     log_move(game, dir);
                     on_move(game, &mut ui, &mut hw);
                 }
                 changed = true;
-            } else if press_pt.y < BOARD_BOTTOM
-                && press_pt.y > BOARD_TOP
+            } else if p.y < BOARD_BOTTOM
+                && p.y > BOARD_TOP
                 && (adx > 22 || ady > 22)
                 && ui.anim.is_none()
                 && !game.cleared
@@ -717,51 +798,52 @@ fn main() -> ! {
         }
         was_pressed = pressed;
 
-        // ---------- Анімація обертання ----------
+        // ---------- Анімація обертання (на паузі, поки відкрита шухляда) ----------
         let mut dirty = changed;
-        if let Some(anim) = ui.anim.as_mut() {
-            anim.frames += 1;
-            if anim.kind == 0 {
-                ui.yaw = ui.yaw.wrapping_add(19); // ~1 оберт за 56 кадрів
-            } else {
-                ui.yaw = ui.yaw.wrapping_add(20); // крок 90° (256/14 ≈ 18..20)
-            }
-            dirty = true;
-            let done = anim.frames >= anim.total;
-            if done {
-                let kind = anim.kind;
-                ui.anim = None;
-                if kind == 0 {
-                    game.next_level();
-                    ui.yaw = 96;
+        if !ui.drawer.is_open() {
+            if let Some(anim) = ui.anim.as_mut() {
+                anim.frames += 1;
+                if anim.kind == 0 {
+                    ui.yaw = ui.yaw.wrapping_add(19); // ~1 оберт за 56 кадрів
                 } else {
-                    ui.yaw &= 0x3FF;
+                    ui.yaw = ui.yaw.wrapping_add(20); // крок 90° (256/14 ≈ 18..20)
+                }
+                dirty = true;
+                let done = anim.frames >= anim.total;
+                if done {
+                    let kind = anim.kind;
+                    ui.anim = None;
+                    if kind == 0 {
+                        game.next_level();
+                        ui.yaw = 96;
+                    } else {
+                        ui.yaw &= 0x3FF;
+                    }
+                    dirty = true;
+                }
+            }
+
+            // ---------- DEMO: огляд 3D + автоперехід ----------
+            if ui.demo {
+                ui.demo_ticks += 1;
+                if ui.anim.is_none() {
+                    ui.yaw = ui.yaw.wrapping_add(3);
+                    if ui.demo_ticks >= 260 {
+                        ui.demo_ticks = 0;
+                        // показовий «прохід»: обертання + перехід на наступний рівень
+                        ui.anim = Some(Anim {
+                            frames: 0,
+                            total: 14,
+                            kind: 1,
+                        });
+                    }
                 }
                 dirty = true;
             }
         }
 
-        // ---------- DEMO: огляд 3D + автоперехід ----------
-        if ui.demo {
-            ui.demo_ticks += 1;
-            if ui.anim.is_none() {
-                ui.yaw = ui.yaw.wrapping_add(3);
-                if ui.demo_ticks >= 260 {
-                    ui.demo_ticks = 0;
-                    // показовий «прохід»: обертання + перехід на наступний рівень
-                    ui.anim = Some(Anim {
-                        frames: 0,
-                        total: 14,
-                        kind: 1,
-                    });
-                }
-            }
-            dirty = true;
-        }
-
         if dirty {
-            render_scene(game, &ui);
-            draw_hud(game, &ui);
+            render_frame(game, &ui);
             hw.present_all();
             ui.clean_frames = 0;
         } else {

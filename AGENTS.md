@@ -229,12 +229,12 @@ printf '?' > /dev/ttyUSB0        # знімок екрана
 
 ```text
 crates/cyd-c5-common/src/   board (Board::init), spi (SharedSpiBus/Device), fb (320×240 Rgb565),
-                            touch (XPT2046+калібрування), ui (палітра, 1bpp шрифти, кнопки),
+                            touch (XPT2046+калібрування), ui (палітра, 1bpp шрифти, кнопки, спільна Drawer-шухляда),
                             sd (MBR/GPT/Superfloppy, /GAMES, /SAVES, format_fat32 для відновлення картки), boot (OTA, sdseed, exit)
 launcher/src/bin/main.rs    GameLauncher: меню, рекорди, PLAY/DEMO, прокрутка списку, INSTALL SD,
                             чип WI-FI у шапці, екран Wi-Fi і UART-команди WIFI/WSCAN/WJOIN/…
 games/<name>/src/game.rs    правила гри — no_std, без залежностей (+ #[test] усередині)
-games/<name>/src/bin/main.rs малювання/ввід на esp-hal, кнопки EXIT/DEMO, UART
+games/<name>/src/bin/main.rs малювання/ввід на esp-hal, кнопки EXIT/DEMO (у меню/шухляді), UART
 games/sokoban3d/src/game.rs 50 рівнів XSokoban у константі LEVELS (формат XSB)
 games/td/src/game.rs        tower defense: грядка 9×5, рослини/зомбі/хвилі, xorshift-RNG, автопілот
 games/bastion/src/game.rs   класичний tower defense: ізо-карта 9×9, звивистий шлях 37 клітинок,

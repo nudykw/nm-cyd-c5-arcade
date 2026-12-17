@@ -7,8 +7,9 @@
 //! Керування (один палець):
 //! - тап по кулі — якір (ретикул у точці дотику), тягнеш від нього — кій і сила удару,
 //!   відпускаєш — удар; сила нормована на край екрана (повна сила досяжна біля краю);
-//! - меню під час гри сховане: язичок 6×56 px на правому краю, свайп від краю вліво
-//!   витягує шухляду (режим, суперник, перемикачі, нова партія, DEMO, EXIT);
+//! - меню під час гри сховане: язичок 10×56 px на правому краю; тап по ньому відкриває
+//!   шухляду (режим, суперник, перемикачі, нова партія, DEMO, EXIT); тап ліворуч від
+//!   шухляди закриває її;
 //! - `TAP-TAP` (перемикач у шухляді): перший тап — якір, другий — точка відпускання.
 //!
 //! UART 115200: `X`/`Q` — вихід, `D` — демо, `S` — статус, `R` — нова партія,
@@ -24,8 +25,9 @@ use cyd_c5_common::{
     Board, SCREEN_H, SCREEN_W, fb_mut,
     ui::{
         ACCENT_CYAN, ACCENT_GOLD, ACCENT_GREEN, ACCENT_RED, BG_DEEP, BTN_STD_BG, BTN_STD_BORDER,
-        CARD_BG, CARD_SEL_BG, FontKind, LineBuf, PANEL_BG, TEXT_MUTED, TEXT_WHITE, BtnRect,
-        draw_btn, draw_exit_btn, elapsed_ms, fill, rgb, stroke_rect, text, text_centered,
+        CARD_BG, CARD_SEL_BG, DRAWER_X0, Drawer, FontKind, LineBuf, TEXT_MUTED,
+        TEXT_WHITE, BtnRect, draw_btn, draw_exit_btn, elapsed_ms, fill, rgb, stroke_rect, text,
+        text_centered,
     },
 };
 use cyd_game_billiard::game::*;
@@ -70,14 +72,6 @@ const CLOTH_W_PX: i32 = CLOTH_W / MP; // 288
 const CLOTH_H_PX: i32 = CLOTH_H / MP; // 144
 const BALL_R_PX: i32 = BALL_R / MP; // 6
 
-const HANDLE_W: i32 = 10;
-const HANDLE_X: i32 = SCREEN_W - HANDLE_W; // 310
-const HANDLE_Y: i32 = (SCREEN_H - 56) / 2;
-const HANDLE_H: i32 = 56;
-const DRAWER_W: i32 = 240;
-/// Зона біля правого краю, з якої починається свайп/тап шухляди (мертва зона тача ~10–20 px).
-const EDGE_ZONE: i32 = 24;
-const DRAWER_X0: i32 = SCREEN_W - DRAWER_W; // 80
 
 const TRAY_RECT: Rect = Rect { x: 4, y: 200, w: 300, h: 22 };
 const HINT_RECT: Rect = Rect { x: 50, y: 222, w: 220, h: 14 };
@@ -985,15 +979,8 @@ fn drawer_hit(p: Point, _ui: &Ui) -> Act {
 }
 
 fn draw_drawer(ui: &Ui, game: &Game) {
-    let x0 = SCREEN_W - ui.drawer_x;
-    let cl = Rect { x: x0, y: 0, w: ui.drawer_x, h: SCREEN_H };
-    fill_cl(x0, 0, ui.drawer_x, SCREEN_H, PANEL_BG, cl);
-    fill_cl(x0, 0, 1, SCREEN_H, rgb(70, 88, 120), cl);
-    fill_cl(x0 + 1, 0, 1, SCREEN_H, rgb(36, 46, 66), cl);
-    if ui.drawer_x < DRAWER_W {
-        return;
-    }
-    // вміст (тільки коли шухляда повністю відкрита)
+    ui.drawer.draw_scrim(90);
+    ui.drawer.draw_panel();
     text_centered(200, 4, "BILLIARD", FontKind::Bold, ACCENT_GOLD);
 
     for i in 0..Mode::COUNT {
@@ -1084,30 +1071,8 @@ fn draw_drawer(ui: &Ui, game: &Game) {
     text(DRAWER_X0 + 4, 178, lb3.as_str(), FontKind::Small, TEXT_MUTED);
 
     text(DRAWER_X0 + 4, 198, "TAP BALL - DRAG - RELEASE", FontKind::Small, TEXT_MUTED);
-    text(DRAWER_X0 + 4, 210, "SWIPE RIGHT EDGE = MENU", FontKind::Small, TEXT_MUTED);
-    text(DRAWER_X0 + 4, 222, "TAP THIS SIDE TO CLOSE", FontKind::Small, TEXT_MUTED);
-}
-
-/// Язичок на правому краю (єдине, що видно від меню під час гри).
-fn draw_handle() {
-    fill(HANDLE_X, HANDLE_Y, HANDLE_W as u32, HANDLE_H as u32, PANEL_BG);
-    fill(HANDLE_X, HANDLE_Y, 1, HANDLE_H as u32, ACCENT_GOLD);
-    fill(HANDLE_X, HANDLE_Y, HANDLE_W as u32, 1, ACCENT_GOLD);
-    fill(HANDLE_X, HANDLE_Y + HANDLE_H - 1, HANDLE_W as u32, 1, ACCENT_GOLD);
-    // три шеврони «<»
-    for k in 0..3 {
-        let cy = HANDLE_Y + 14 + k * 14;
-        for d in 0..3i32 {
-            put_px_screen(HANDLE_X + 2 + d, cy - 3 + d, ACCENT_GOLD);
-            put_px_screen(HANDLE_X + 2 + d, cy + 3 - d, ACCENT_GOLD);
-        }
-    }
-}
-
-fn put_px_screen(x: i32, y: i32, c: Rgb565) {
-    if (0..SCREEN_W).contains(&x) && (0..SCREEN_H).contains(&y) {
-        fb_mut()[(y as usize) * (SCREEN_W as usize) + (x as usize)] = c;
-    }
+    text(DRAWER_X0 + 4, 210, "TAP RIGHT TAB = MENU", FontKind::Small, TEXT_MUTED);
+    text(DRAWER_X0 + 4, 222, "TAP LEFT SIDE TO CLOSE", FontKind::Small, TEXT_MUTED);
 }
 
 // ── Сцена ────────────────────────────────────────────────────────────────────
@@ -1136,9 +1101,7 @@ fn draw_scene(ui: &Ui, game: &Game, cl: Rect) {
     draw_hint_cl(ui, game, cl);
     draw_banner_cl(game, cl);
     draw_over_cl_if(game, cl);
-    if ui.drawer_x == 0 {
-        draw_handle();
-    }
+    ui.drawer.draw_handle();
 }
 
 fn draw_over_cl_if(game: &Game, cl: Rect) {
@@ -1164,8 +1127,7 @@ struct Ui {
     smart: bool,
     line: bool,
     taptap: bool,
-    drawer_x: i32,
-    drawer_start: i32,
+    drawer: Drawer,
     // дотик
     sx: i32,
     sy: i32,
@@ -1279,18 +1241,11 @@ fn smart_aim_dir(game: &Game, anchor_ball: u8, anchor_x: i32, anchor_y: i32, dir
 fn on_press(ui: &mut Ui, game: &mut Game, x: i32, y: i32) {
     ui.moved = false;
     ui.touched = true;
-    // шухляда (відкрита або відкривається з правого краю; орієнтуємось на перший дотик,
-    // бо палець за час антидригу вже встигає зсунутися вліво)
-    if ui.drawer_x > 0
-        || ui.sx >= SCREEN_W - EDGE_ZONE
-        || x >= SCREEN_W - EDGE_ZONE
-    {
+    // шухляда: перехоплює дотик, якщо вона вже відкрита, або якщо тап почався
+    // строго на язичку (10×56 px), а не по всьому правому краю.
+    let start = Point::new(ui.sx, ui.sy);
+    if ui.drawer.is_open() || ui.drawer.handle_hit(start) {
         ui.drag = DRAG_DRAWER;
-        ui.drawer_start = ui.drawer_x;
-        ui.drawer_x = ui.drawer_x
-            .max((SCREEN_W - ui.sx).clamp(0, DRAWER_W))
-            .min(DRAWER_W);
-        ui.need_full = true;
         return;
     }
     match game.phase {
@@ -1354,13 +1309,9 @@ fn on_move(ui: &mut Ui, game: &mut Game, x: i32, y: i32) {
     ui.touched = true;
     match ui.drag {
         DRAG_DRAWER => {
-            let dx = ui.sx - x;
-            if dx.abs() > 4 {
+            if (x - ui.sx).abs() > 4 || (y - ui.sy).abs() > 4 {
                 ui.moved = true;
             }
-            ui.drawer_x = (ui.drawer_start + dx).clamp(0, DRAWER_W);
-            // якщо тягнули від краю — drawer_start був 0, але початковий зсув ураховуємо
-            ui.need_full = true;
         }
         DRAG_AIM => {
             if (x - ui.sx).abs() > 6 || (y - ui.sy).abs() > 6 {
@@ -1384,68 +1335,66 @@ fn on_release(ui: &mut Ui, game: &mut Game, x: i32, y: i32) {
     ui.touched = true;
     match ui.drag {
         DRAG_DRAWER => {
-            let was_open = ui.drawer_start >= DRAWER_W;
             if !ui.moved {
-                if was_open {
-                    // тап: перевіряємо кнопки
-                    match drawer_hit(Point::new(x, y), ui) {
-                        Act::SetMode(i) => ui.sel_mode = i as usize,
-                        Act::SetCpu(c) => {
-                            ui.sel_cpu = c;
-                            if !ui.demo {
-                                game.cpu = c;
+                let p = Point::new(x, y);
+                if ui.drawer.is_open() {
+                    if ui.drawer.backdrop_hit(p) {
+                        ui.drawer.close();
+                        ui.need_full = true;
+                    } else {
+                        // тап по кнопках шухляди
+                        match drawer_hit(p, ui) {
+                            Act::SetMode(i) => ui.sel_mode = i as usize,
+                            Act::SetCpu(c) => {
+                                ui.sel_cpu = c;
+                                if !ui.demo {
+                                    game.cpu = c;
+                                }
                             }
-                        }
-                        Act::ToggleSmart => ui.smart = !ui.smart,
-                        Act::ToggleLine => ui.line = !ui.line,
-                        Act::ToggleTaptap => {
-                            ui.taptap = !ui.taptap;
-                            if !ui.taptap {
+                            Act::ToggleSmart => ui.smart = !ui.smart,
+                            Act::ToggleLine => ui.line = !ui.line,
+                            Act::ToggleTaptap => {
+                                ui.taptap = !ui.taptap;
+                                if !ui.taptap {
+                                    ui.aim = 0;
+                                }
+                            }
+                            Act::NewGame => {
+                                ui.want_save = true;
+                                let seed = (game.tick_n ^ (game.shots << 7) ^ 0x9E37_79B9)
+                                    .wrapping_mul(2654435761);
+                                *game = Game::new(Mode::from_index(ui.sel_mode), ui.sel_cpu, seed);
+                                ui.drawer.close();
                                 ui.aim = 0;
+                                ui.need_full = true;
                             }
-                        }
-                        Act::NewGame => {
-                            ui.want_save = true;
-                            let seed = (game.tick_n ^ (game.shots << 7) ^ 0x9E37_79B9)
-                                .wrapping_mul(2654435761);
-                            *game = Game::new(Mode::from_index(ui.sel_mode), ui.sel_cpu, seed);
-                            ui.drawer_x = 0;
-                            ui.aim = 0;
-                            ui.need_full = true;
-                        }
-                        Act::ToggleDemo => {
-                            ui.demo = !ui.demo;
-                            if ui.demo {
-                                ui.saved_cpu = game.cpu;
-                                game.cpu = 3;
-                            } else {
-                                game.cpu = ui.saved_cpu;
+                            Act::ToggleDemo => {
+                                ui.demo = !ui.demo;
+                                if ui.demo {
+                                    ui.saved_cpu = game.cpu;
+                                    game.cpu = 3;
+                                } else {
+                                    game.cpu = ui.saved_cpu;
+                                }
                             }
+                            Act::Exit => {
+                                ui.want_exit = true;
+                            }
+                            Act::Close => {
+                                ui.drawer.close();
+                                ui.need_full = true;
+                            }
+                            Act::None => {}
                         }
-                        Act::Exit => {
-                            ui.want_exit = true;
-                        }
-                        Act::Close => {
-                            ui.drawer_x = 0;
-                            ui.need_full = true;
-                        }
-                        Act::None => {}
+                        ui.want_save = true;
                     }
-                    ui.want_save = true;
-                } else if ui.sx >= SCREEN_W - EDGE_ZONE {
-                    // тап по язичку/краю теж відкриває шухляду
-                    ui.drawer_x = DRAWER_W;
-                    ui.need_full = true;
-                } else {
-                    ui.drawer_x = 0;
+                } else if ui.drawer.handle_hit(Point::new(ui.sx, ui.sy))
+                    && ui.drawer.handle_hit(p)
+                {
+                    // тап строго по язичку — відкрити шухляду
+                    ui.drawer.open();
                     ui.need_full = true;
                 }
-            } else {
-                ui.drawer_x = if ui.drawer_x > DRAWER_W / 3 { DRAWER_W } else { 0 };
-                if ui.drawer_x == 0 {
-                    ui.aim = 0;
-                }
-                ui.need_full = true;
             }
         }
         DRAG_AIM => {
@@ -1474,7 +1423,7 @@ fn on_release(ui: &mut Ui, game: &mut Game, x: i32, y: i32) {
         _ => {}
     }
     ui.drag = DRAG_NONE;
-    ui.need_full = ui.need_full || (ui.drawer_x > 0);
+    ui.need_full = ui.need_full || ui.drawer.is_open();
     let _ = y;
 }
 
@@ -1529,7 +1478,7 @@ impl Renderer {
         paint_bg(FULL_RECT);
         draw_scene(ui, game, GAME_AREA);
         draw_hud(ui, game);
-        if ui.drawer_x > 0 {
+        if ui.drawer.is_open() {
             draw_drawer(ui, game);
         }
         hw.present_all();
@@ -1538,7 +1487,7 @@ impl Renderer {
     }
 
     fn draw(&mut self, hw: &mut Board, ui: &Ui, game: &Game) {
-        if !self.inited || ui.need_full || ui.drawer_x > 0 {
+        if !self.inited || ui.need_full || ui.drawer.is_open() {
             self.full(hw, ui, game);
             return;
         }
@@ -1830,8 +1779,7 @@ fn main() -> ! {
         smart: true,
         line: true,
         taptap: false,
-        drawer_x: 0,
-        drawer_start: 0,
+        drawer: Drawer::new(),
         sx: 0,
         sy: 0,
         last_x: 0,
@@ -1940,7 +1888,7 @@ fn main() -> ! {
         }
 
         // ── Симуляція 60 Гц (на паузі, поки відкрита шухляда меню)
-        if ui.drawer_x > 0 {
+        if ui.drawer.is_open() {
             sim_at = now;
         } else {
             while now >= sim_at + TICK_MS {

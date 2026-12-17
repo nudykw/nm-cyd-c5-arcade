@@ -189,6 +189,107 @@ pub fn draw_exit_btn(r: BtnRect, kind: FontKind) {
     draw_btn(r, "EXIT", kind, BTN_EXIT_BG, TEXT_WHITE, BTN_EXIT_BORDER);
 }
 
+// ── Меню-шухляда (правий край) ──────────────────────────────────────────────
+//
+// Спільна геометрія, стан і малювання для ігор. Шухляда відкривається **лише
+// тапом по язичку** (10×56 px) — свайп від краю прибрано, бо він конфліктував
+// із полем і спрацьовував занадто далеко від краю. Вміст шухляди й обробка
+// кнопок лишаються в конкретній грі.
+
+pub const DRAWER_W: i32 = 240;
+pub const DRAWER_X0: i32 = SCREEN_W - DRAWER_W; // 80
+pub const HANDLE_W: i32 = 10;
+pub const HANDLE_H: i32 = 56;
+pub const HANDLE_X: i32 = SCREEN_W - HANDLE_W; // 310
+pub const HANDLE_Y: i32 = (SCREEN_H - HANDLE_H) / 2; // 92
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Drawer {
+    open: bool,
+}
+
+impl Drawer {
+    #[inline]
+    pub const fn new() -> Self {
+        Self { open: false }
+    }
+
+    #[inline]
+    pub fn is_open(&self) -> bool {
+        self.open
+    }
+
+    #[inline]
+    pub fn open(&mut self) {
+        self.open = true;
+    }
+
+    #[inline]
+    pub fn close(&mut self) {
+        self.open = false;
+    }
+
+    /// Язичок шухляди — єдина зона, тап по якій відкриває меню.
+    #[inline]
+    pub fn handle_rect(&self) -> BtnRect {
+        BtnRect::new(HANDLE_X, HANDLE_Y, HANDLE_W as u32, HANDLE_H as u32)
+    }
+
+    #[inline]
+    pub fn handle_hit(&self, p: Point) -> bool {
+        in_box(p, HANDLE_X, HANDLE_Y, HANDLE_W, HANDLE_H)
+    }
+
+    /// Тап поза панеллю (ліворуч від неї) закриває відкриту шухляду.
+    #[inline]
+    pub fn backdrop_hit(&self, p: Point) -> bool {
+        self.open && p.x < DRAWER_X0
+    }
+
+    /// Затемнення ігрового поля під відкритою шухлядою.
+    pub fn draw_scrim(&self, alpha: u8) {
+        if self.open {
+            blend_fill(0, 0, DRAWER_X0 as u32, SCREEN_H as u32, rgb(0, 0, 0), alpha);
+        }
+    }
+
+    /// Панель шухляди на всю висоту екрана (без вмісту).
+    pub fn draw_panel(&self) {
+        if !self.open {
+            return;
+        }
+        fill(DRAWER_X0, 0, DRAWER_W as u32, SCREEN_H as u32, PANEL_BG);
+        fill(DRAWER_X0, 0, 1, SCREEN_H as u32, rgb(70, 88, 120));
+        fill(DRAWER_X0 + 1, 0, 1, SCREEN_H as u32, rgb(36, 46, 66));
+    }
+
+    /// Язичок на правому краю — єдине, що видно від меню під час гри.
+    pub fn draw_handle(&self) {
+        if self.open {
+            return;
+        }
+        fill(HANDLE_X, HANDLE_Y, HANDLE_W as u32, HANDLE_H as u32, PANEL_BG);
+        fill(HANDLE_X, HANDLE_Y, 1, HANDLE_H as u32, ACCENT_GOLD);
+        fill(HANDLE_X, HANDLE_Y, HANDLE_W as u32, 1, ACCENT_GOLD);
+        fill(HANDLE_X, HANDLE_Y + HANDLE_H - 1, HANDLE_W as u32, 1, ACCENT_GOLD);
+        // три шеврони «<»
+        let fb = fb_mut();
+        for k in 0..3 {
+            let cy = HANDLE_Y + 14 + k * 14;
+            for d in 0..3i32 {
+                for (x, y) in [
+                    (HANDLE_X + 2 + d, cy - 3 + d),
+                    (HANDLE_X + 2 + d, cy + 3 - d),
+                ] {
+                    if (0..SCREEN_W).contains(&x) && (0..SCREEN_H).contains(&y) {
+                        fb[(y as usize) * (SCREEN_W as usize) + x as usize] = ACCENT_GOLD;
+                    }
+                }
+            }
+        }
+    }
+}
+
 #[inline]
 pub fn in_box(p: Point, x: i32, y: i32, w: i32, h: i32) -> bool {
     p.x >= x && p.x < x + w && p.y >= y && p.y < y + h
