@@ -275,7 +275,7 @@ dependencies = [
 
 [[package]]
 name = "cyd-c5-common"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "critical-section",
  "embedded-graphics",
@@ -292,7 +292,7 @@ dependencies = [
 
 [[package]]
 name = "cyd-c5-wifi"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "critical-section",
  "cyd-c5-common",
@@ -316,7 +316,7 @@ dependencies = [
 
 [[package]]
 name = "cyd-game-bastion"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "critical-section",
  "cyd-c5-common",
@@ -333,7 +333,7 @@ dependencies = [
 
 [[package]]
 name = "cyd-game-billiard"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "critical-section",
  "cyd-c5-common",
@@ -350,7 +350,7 @@ dependencies = [
 
 [[package]]
 name = "cyd-game-birds"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "critical-section",
  "cyd-c5-common",
@@ -367,7 +367,7 @@ dependencies = [
 
 [[package]]
 name = "cyd-game-checkers"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "critical-section",
  "cyd-c5-common",
@@ -384,7 +384,7 @@ dependencies = [
 
 [[package]]
 name = "cyd-game-chess"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "critical-section",
  "cyd-c5-common",
@@ -401,7 +401,7 @@ dependencies = [
 
 [[package]]
 name = "cyd-game-cybermaze"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "critical-section",
  "cyd-c5-common",
@@ -418,7 +418,7 @@ dependencies = [
 
 [[package]]
 name = "cyd-game-g2048"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "critical-section",
  "cyd-c5-common",
@@ -435,7 +435,7 @@ dependencies = [
 
 [[package]]
 name = "cyd-game-gomoku"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "critical-section",
  "cyd-c5-common",
@@ -452,7 +452,7 @@ dependencies = [
 
 [[package]]
 name = "cyd-game-heroes"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "critical-section",
  "cyd-c5-common",
@@ -469,7 +469,7 @@ dependencies = [
 
 [[package]]
 name = "cyd-game-jewels"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "critical-section",
  "cyd-c5-common",
@@ -486,7 +486,7 @@ dependencies = [
 
 [[package]]
 name = "cyd-game-sokoban3d"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "critical-section",
  "cyd-c5-common",
@@ -503,7 +503,7 @@ dependencies = [
 
 [[package]]
 name = "cyd-game-sudoku"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "critical-section",
  "cyd-c5-common",
@@ -520,7 +520,7 @@ dependencies = [
 
 [[package]]
 name = "cyd-game-swarm"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "critical-section",
  "cyd-c5-common",
@@ -537,7 +537,7 @@ dependencies = [
 
 [[package]]
 name = "cyd-game-td"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "critical-section",
  "cyd-c5-common",
@@ -554,7 +554,7 @@ dependencies = [
 
 [[package]]
 name = "cyd-game-ttt"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "critical-section",
  "cyd-c5-common",
@@ -571,7 +571,7 @@ dependencies = [
 
 [[package]]
 name = "cyd-game-zuma"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "critical-section",
  "cyd-c5-common",
@@ -588,7 +588,7 @@ dependencies = [
 
 [[package]]
 name = "cyd-launcher"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "critical-section",
  "cyd-c5-common",

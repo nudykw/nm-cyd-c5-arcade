@@ -245,6 +245,8 @@ launcher/src/bin/main.rs    GameLauncher: меню, рекорди, PLAY/DEMO, �
 games/<name>/src/game.rs    правила гри — no_std, без залежностей (+ #[test] усередині)
 games/<name>/src/bin/main.rs малювання/ввід на esp-hal, кнопки EXIT/DEMO (у меню/шухляді), UART
 games/sokoban3d/src/game.rs 50 рівнів XSokoban у константі LEVELS (формат XSB)
+games/jewels/src/bin/main.rs 3D-камінці (попіксельний градієнт+тінь), 6 ефектів свапу й 8 знищення,
+                            підсвітка вибору/валідних цілей; тап діє на DOWN (стрибок XPT2046 при відпусканні)
 games/td/src/game.rs        tower defense: грядка 9×5, рослини/зомбі/хвилі, xorshift-RNG, автопілот
 games/bastion/src/game.rs   класичний tower defense: ізо-карта 9×9, звивистий шлях 37 клітинок,
                             4 вежі × 3 рівні, 4 вороги, 15 хвиль, золото/життя, автопілот
