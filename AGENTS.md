@@ -29,7 +29,8 @@
 | `nm-cyd-add-game` | додати нову гру (крейт, `build-all`/`pack-sd`/`test-host`, `KNOWN_GAMES`, іконка, рекорди, документи) |
 | `nm-cyd-hardware-run` | зібрати, прошити, зняти екран, розібрати збій на `/dev/ttyUSB0` |
 | `nm-cyd-wifi-ota` | зміни в `cyd-c5-wifi`, Wi-Fi-екран, OTA з GitHub Releases, зависання мережі |
-| `nm-cyd-docs-sync` | оновити документацію перед комітом (лічильники, розкладка, CHANGELOG) |
+| `nm-cyd-docs-sync` | оновити документацію перед комітом (лічильники, розкладка, CHANGELOG, GitHub About) |
+| `nm-cyd-release` | випустити реліз: бамп версії, CHANGELOG, тег `vX.Y.Z`, ассети, перевірка Latest/About |
 
 Довідники: `README.md` (людині), `docs/HARDWARE.md` (залізо), `docs/WIFI.md` (Wi-Fi/OTA),
 `docs/PLAN-<GAME>.md` (план конкретної гри).
@@ -80,6 +81,7 @@ python3 --version
 ## 2. Збірка, тести, прошивка
 
 Хост-тести рушіїв окремо (так само робить CI): `bash tools/test-host.sh`.
+Узгодженість документації/реєстрації ігор/версій: `python3 tools/check-docs.py` (теж у CI).
 
 ```bash
 cd nm-cyd-c5-arcade
@@ -217,8 +219,9 @@ printf '?' > /dev/ttyUSB0        # знімок екрана
     без нього перевіряються ланцюжок/хост, але не строки дії сертифікатів.
 22. **Документація не відстає від коду:** додав/змінив гру, команду збірки, інваріант, розкладку
     чи кількість ігор — у тому ж коміті оновив `AGENTS.md` і `README.md` (див. «Правило
-    актуальності» на початку). Перевірка перед комітом: `grep -n "ігор" AGENTS.md README.md`
-    і `git diff --stat` — числа й списки мусять збігатися з фактичним `games/*`.
+    актуальності» на початку). Перевірка перед комітом: `python3 tools/check-docs.py` — валить
+    розбіжність лічильників, зсувів, реєстрації ігор, версій. Зовнішні місця поза git (GitHub
+    About-опис, Latest release) звіряти вручну — див. скіли `nm-cyd-docs-sync` і `nm-cyd-release`.
 
 ---
 
@@ -250,6 +253,7 @@ crates/cyd-c5-wifi/src/     Wi-Fi-стек лаунчера: net (esp-radio + es
                             http (TLS 1.3 + HTTP), update (маніфест/оновлення), ca (піновані корені TLS)
 dist/                       генерується build-all.sh (у .gitignore)
 tools/                      build-all.sh, flash-all.sh, test-host.sh, pack-sd.py, make-manifest.py,
+                            check-docs.py (перевірка документації/реєстрації ігор/версій, у CI),
                             screenshot.py (знімок екрана), make-gif.py (GIF зі stdlib),
                             gen_heroes_sprites.py (генератор спрайтів HEROES → games/heroes/src/sprites.rs;
                             `--preview out.png` малює прев'ю-лист)

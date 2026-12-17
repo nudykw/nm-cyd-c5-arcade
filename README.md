@@ -261,6 +261,7 @@ python3 tools/screenshot.py /tmp/screen.png /dev/ttyUSB0
 │   ├── flash-all.sh           # build-all + прошивка лаунчера й пакета ігор
 │   ├── pack-sd.py             # пакування dist/sd/GAMES/*.BIN у sdseed.bin (CRC32)
 │   ├── make-manifest.py       # MANIFEST.TXT (версія + розмір/CRC32) для оновлень по Wi-Fi
+│   ├── check-docs.py          # перевірка лічильників, зсувів, реєстрації ігор і версій (у CI)
 │   ├── gen_heroes_sprites.py  # генератор спрайтів HEROES → games/heroes/src/sprites.rs
 │   ├── screenshot.py          # знімок екрана по UART → PNG
 │   ├── make-gif.py            # складання PNG-кадрів у анімований GIF (лише stdlib)
@@ -394,11 +395,14 @@ printf 'WSTATUS\n' > /dev/ttyUSB0                 # перевірити, що �
 | `sdseed` (2 MB) | пакет ігор для автоінсталяції на microSD |
 | `dl` (2 MB) | staging завантажень по Wi-Fi |
 
-**Публікація релізу.** Достатньо `git tag vX.Y.Z && git push --tags` — workflow
+**Публікація релізу.** 1) підняти `version` у `Cargo.toml` (і `Cargo.lock`), 2) перейменувати
+`## [Unreleased]` у `CHANGELOG.md` на `## [X.Y.Z] — YYYY-MM-DD`, 3) `python3 tools/check-docs.py` → OK,
+4) `git tag -a vX.Y.Z -m vX.Y.Z && git push && git push origin vX.Y.Z`. Workflow
 [`.github/workflows/release.yml`](.github/workflows/release.yml) збирає все і прикріплює ассети
-`cyd-launcher.bin`, `MANIFEST.TXT` і `dist/sd/GAMES/*.BIN`. Вручну: `bash tools/build-all.sh`
-(створює `dist/MANIFEST.TXT`) і прикріпити ці файли до релізу. Ім'я репозиторію можна змінити в
-`SD:/UPDATE.CFG` (`repo=owner/name`).
+`cyd-launcher.bin`, `MANIFEST.TXT` і `dist/sd/GAMES/*.BIN`; перевірити: `gh release view vX.Y.Z`
+(ассетів 18). Окремо варто оновити About-опис репо на GitHub, якщо змінилася кількість ігор
+(`gh repo edit … --description "…"`). Вручну: `bash tools/build-all.sh` (створює `dist/MANIFEST.TXT`)
+і прикріпити ці файли до релізу. Ім'я репозиторію можна змінити в `SD:/UPDATE.CFG` (`repo=owner/name`).
 
 | UART | дія |
 |---|---|

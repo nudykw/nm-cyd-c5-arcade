@@ -29,7 +29,7 @@
 | `games/swarm/{Cargo.toml,build.rs,src/lib.rs}` | крейт `cyd-game-swarm` за шаблоном інших ігор |
 | `Cargo.toml`, `tools/build-all.sh`, `tools/test-host.sh`, `tools/pack-sd.py` | реєстрація крейта, експорт `SWARM.BIN`, хост-тести, порядок у `sdseed` |
 | `launcher/src/bin/main.rs` | `KNOWN_GAMES` (order 11, icon 12, `supports_demo`) + піксель-арт іконки 28×28 |
-| `README.md`, `AGENTS.md` | 12 ігор, рядок гри в таблиці |
+| `README.md`, `AGENTS.md` | лічильник ігор, рядок гри в таблиці |
 
 ## 3. Виміри (плата NM-CYD-C5, CH340 `/dev/ttyUSB0`)
 

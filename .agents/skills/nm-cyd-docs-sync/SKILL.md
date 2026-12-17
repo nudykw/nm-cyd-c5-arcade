@@ -19,7 +19,8 @@ description: Синхронізує документацію nm-cyd-c5-arcade з
 | інваріанти | `AGENTS.md` §4 і відповідний розділ `README.md`/`docs/` |
 | UART-команди/поведінка UI | `README.md` §6/§11, `docs/WIFI.md`, `AGENTS.md` §3 |
 | Wi-Fi/OTA | `docs/WIFI.md`, `README.md` §11, скіл `nm-cyd-wifi-ota` |
-| версія/історія | `CHANGELOG.md` → `## [Unreleased]` (Додано/Змінено/Виправлено) |
+| версія/історія | `CHANGELOG.md` → `## [Unreleased]` (Додано/Змінено/Виправлено); реліз — скіл `nm-cyd-release` |
+| GitHub About (поза git) | `gh repo edit nudykw/nm-cyd-c5-arcade --description "…"` — кількість ігор і фічі в описі репозиторію |
 
 ## Факти, які найчастіше відстають
 
@@ -34,15 +35,20 @@ description: Синхронізує документацію nm-cyd-c5-arcade з
 ## Перевірка перед комітом
 
 ```bash
-grep -n "ігор" AGENTS.md README.md
-grep -rn -E "13 ігор|11 ігор|11 рушіїв|1 MB.*слот|0x310000|0x110000" AGENTS.md README.md docs/ || true
+python3 tools/check-docs.py      # лічильники, зсуви, реєстрація ігор, версія vs Cargo.lock/CHANGELOG
 git diff --stat
 bash tools/test-host.sh
 ```
 
+`tools/check-docs.py` запускається і в CI (`host-tests`), тому забутий лічильник або гру в
+`build-all.sh`/`pack-sd.py`/`test-host.sh`/`KNOWN_GAMES`/`Cargo.toml` валить збірку. Опис
+репозиторію на GitHub скрипт перевірити не може (він поза git) — його звіряй вручну через
+`gh repo view --json description`.
+
 ## Критерій завершення
 
 - `grep` не знаходить старих чисел/зсувів, лічильники збігаються з `ls games | wc -l`;
-- `AGENTS.md` §5/§2 і `README.md` описують команди, які справді працюють;
-- `CHANGELOG.md` має запис про зміну;
+- `python3 tools/check-docs.py` → OK; `AGENTS.md` §5/§2 і `README.md` описують команди, які
+  справді працюють;
+- `CHANGELOG.md` має запис про зміну; GitHub About актуальний;
 - зміни документації й коду — в одному коміті.

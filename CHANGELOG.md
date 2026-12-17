@@ -3,6 +3,21 @@
 Усі помітні зміни цього проєкту. Формат — [Keep a Changelog](https://keepachangelog.com/uk/1.1.0/),
 версії — [Semantic Versioning](https://semver.org/lang/uk/).
 
+## [Unreleased]
+
+### Додано
+- **Скіл `nm-cyd-release`** (`.agents/skills/nm-cyd-release/SKILL.md`) — покроковий реліз: бамп версії
+  (`Cargo.toml` + `Cargo.lock`), `CHANGELOG.md`, тег `vX.Y.Z`, перевірка Release workflow/ассетів
+  і GitHub About-опису (він поза git і раніше відставав — "11 ігор" при 16).
+- **`tools/check-docs.py`** — детермінована перевірка в CI (`host-tests`): лічильники «N ігор»,
+  застарілі зсуви флеша, таблиця `docs/HARDWARE.md` ↔ `partitions.csv`, реєстрація кожної гри в
+  `Cargo.toml`/`build-all.sh`/`pack-sd.py`/`test-host.sh`/`KNOWN_GAMES`, версія в `Cargo.toml` ↔
+  `Cargo.lock` ↔ `CHANGELOG.md`.
+
+### Змінено
+- Скіл `nm-cyd-docs-sync` тепер нагадує оновити GitHub About і перевіряти `tools/check-docs.py`;
+  `README.md` §11 — повний чек-ліст публікації релізу замість «достатньо тега».
+
 ## [0.6.0] — 2026-12-17
 
 ### Додано
